@@ -289,6 +289,7 @@ set( ${PROJECT_NAME}_SOURCES
         test_explain_host_plan.cpp
         test_undefined_side_key.cpp
         test_param_fold_and_limit_bounds.cpp
+        test_l2_distance.cpp
 
         concurrency/concurrency.cpp
         concurrency/test_visibility.cpp

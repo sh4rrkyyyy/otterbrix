@@ -1,5 +1,8 @@
 #include "../function.hpp"
+#include "core/result_wrapper.hpp"
+#include "types/types.hpp"
 
+#include <array>
 #include <cassert>
 
 #include <components/types/operations_helper.hpp>
@@ -207,6 +210,80 @@ namespace {
             }
             dst[row] = result;
         }
+        return core::error_t::no_error();
+    }
+
+    template<typename T>
+    void l2_distance_into(const data_chunk_t& inputs, vector_t& output, size_t dimension) {
+        const auto& left = inputs.data[0];
+        const auto& right = inputs.data[1];
+
+        for (uint64_t row = 0; row < inputs.size(); ++row) {
+            if (left.is_null(row) || right.is_null(row)) {
+                output.set_null(row, true);
+                continue;
+            }
+            double sum{0.};
+            bool has_null{false};
+            for (size_t i = 0; i < dimension; ++i) {
+                const std::array<size_t, 1> path{i};
+                const auto left_vec = left.resolve_nested_element(row, path, 0);
+                const auto right_vec = right.resolve_nested_element(row, path, 0);
+                if (left_vec.is_null || right_vec.is_null) {
+                    has_null = true;
+                    break;
+                }
+                const double left_element = static_cast<double>(left_vec.leaf->data<T>()[left_vec.index]);
+                const double right_element = static_cast<double>(right_vec.leaf->data<T>()[right_vec.index]);
+                const double diff = left_element - right_element;
+                sum += diff * diff;
+            }
+            if (has_null) {
+                output.set_null(row, true);
+                continue;
+            }
+            output.set_value(row, std::sqrt(sum));
+        }
+    }
+
+    core::error_t vector_l2_distance(kernel_context& ctx, const data_chunk_t& inputs, vector_t& output) {
+        auto* resource = ctx.exec_context().resource();
+        const auto& left = inputs.data[0];
+        const auto& right = inputs.data[1];
+        const auto& left_type = left.type();
+        const auto& right_type = right.type();
+
+        if (left_type.type() == logical_type::NA || right_type.type() == logical_type::NA) {
+            for (uint64_t row = 0; row < inputs.size(); ++row) {
+                output.set_null(row, true);
+            }
+            return core::error_t::no_error();
+        }
+        if (left_type.type() != logical_type::ARRAY || right_type.type() != logical_type::ARRAY) {
+            return core::error_t{core::error_code_t::invalid_parameter,
+                                 std::pmr::string{"l2_distance: arguments must be array", resource}};
+        }
+        const auto element_type = left_type.child_type().type();
+        if ((element_type != logical_type::FLOAT && element_type != logical_type::DOUBLE) ||
+            right_type.child_type().type() != element_type) {
+            return core::error_t(
+                core::error_code_t::invalid_parameter,
+                std::pmr::string{"l2_distance: array elements must have the same FLOAT or DOUBLE type", resource});
+        }
+
+        const auto left_size = left_type.extension_as<array_logical_type_extension>()->size();
+        const auto right_size = right_type.extension_as<array_logical_type_extension>()->size();
+        if (left_size != right_size) {
+            return core::error_t(core::error_code_t::invalid_parameter,
+                                 std::pmr::string{"l2_distance: array dimensions must match", resource});
+        }
+
+        if (element_type == logical_type::FLOAT) {
+            l2_distance_into<float>(inputs, output, left_size);
+        } else {
+            l2_distance_into<double>(inputs, output, left_size);
+        }
+
         return core::error_t::no_error();
     }
 
@@ -1112,6 +1189,34 @@ namespace {
         assert(!added.contains_error() && "vector kernel must fit the declared slots and arity");
     }
 
+    core::pmr::polymorphic_unique_ptr<vector_function> make_l2_distance_func(std::pmr::memory_resource* resource,
+                                                                             const std::string& name,
+                                                                             const std::string& short_doc,
+                                                                             const std::string& full_doc) {
+        function_doc doc{resource, short_doc, full_doc, {"left", "right"}, false};
+
+        auto fn = core::pmr::make_polymorphic_unique<vector_function>(resource,
+                                                                      name,
+                                                                      arity::binary(),
+                                                                      doc,
+                                                                      /*available_kernel_slots=*/size_t{1},
+                                                                      volatility_t::immutable);
+
+        std::pmr::vector<parameter_type> parameters{
+            {parameter_type::variable(0, {{complex_logical_type{logical_type::ARRAY}}, resource}),
+             parameter_type::variable(0, {{complex_logical_type{logical_type::ARRAY}}, resource})},
+            resource};
+        std::pmr::vector<output_type> results{{output_type::fixed(complex_logical_type{logical_type::DOUBLE})},
+                                              resource};
+        kernel_signature_t sig{function_type_t::vector, std::move(parameters), std::move(results)};
+
+        vector_kernel kernel(std::move(sig), vector_l2_distance);
+        [[maybe_unused]] const auto added_k = fn->add_kernel(resource, std::move(kernel));
+        assert(!added_k.contains_error() && "vector kernel must fit the declared slots and arity");
+
+        return fn;
+    }
+
 } // namespace
 
 namespace components::compute {
@@ -1148,9 +1253,13 @@ namespace components::compute {
                                            logical_type::BIGINT,
                                            1,
                                            vector_factorial));
+        r.add_builtin(make_l2_distance_func(r.resource(),
+                                            "l2_distance",
+                                            "L2 distance",
+                                            "L2_DISTANCE(x, y) -> L2 Distance between x and y"));
     }
 
-    // WARNING: uids must mirror the DEFAULT_FUNCTIONS entries power (77) .. atanh (125).
+    // WARNING: uids must mirror the DEFAULT_FUNCTIONS entries power (78) .. atanh (126).
     void register_numeric_functions(function_registry_t& r) {
         auto* resource = r.resource();
         const auto number = parameter_type::exact(logical_type::DOUBLE);
