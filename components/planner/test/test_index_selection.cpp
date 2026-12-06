@@ -272,3 +272,51 @@ TEST_CASE("index_selection::mirror_compare") {
     REQUIRE(mirror_compare(compare_type::eq) == compare_type::eq);
     REQUIRE(mirror_compare(compare_type::ne) == compare_type::ne);
 }
+
+TEST_CASE("index_selection::ordinary_comparisons_do_not_use_nsg") {
+    auto resource = core::pmr::otterbrix_resource();
+    auto params = make_parameter_node(&resource);
+    constexpr auto oid = components::catalog::oid_t{789};
+    index_facts_t facts(&resource);
+    add_single_field_index(facts, &resource, oid, "embedding", index_type::nsg);
+
+    for (const auto compare : {compare_type::eq,
+                               compare_type::lt,
+                               compare_type::lte,
+                               compare_type::gt,
+                               compare_type::gte,
+                               compare_type::is_null,
+                               compare_type::is_not_null}) {
+        auto match = match_on(
+            &resource,
+            oid,
+            make_compare_expression(&resource, compare, key(&resource, "embedding"), a_parameter(&resource, *params)));
+        components::planner::optimizer::select_indexes(match, facts);
+        REQUIRE_FALSE(match->index().has_value());
+    }
+}
+
+TEST_CASE("index_selection::ordinary_comparisons_choose_btree_or_hash_beside_nsg") {
+    auto resource = core::pmr::otterbrix_resource();
+    auto params = make_parameter_node(&resource);
+    constexpr auto oid = components::catalog::oid_t{790};
+    index_facts_t facts(&resource);
+    add_single_field_index(facts, &resource, oid, "k", index_type::nsg);
+    add_single_field_index(facts, &resource, oid, "k", index_type::single);
+    SECTION("btree alone") {}
+    SECTION("hash beside btree") { add_single_field_index(facts, &resource, oid, "k", index_type::hashed); }
+
+    for (const auto compare : {compare_type::eq, compare_type::gte, compare_type::is_null, compare_type::is_not_null}) {
+        auto match =
+            match_on(&resource,
+                     oid,
+                     make_compare_expression(&resource, compare, key(&resource, "k"), a_parameter(&resource, *params)));
+        components::planner::optimizer::select_indexes(match, facts);
+        REQUIRE(match->index().has_value());
+        const auto expected =
+            compare != compare_type::gte && facts.has_index_on(oid, key(&resource, "k"), index_type::hashed)
+                ? index_type::hashed
+                : index_type::single;
+        REQUIRE(match->index()->type == expected);
+    }
+}

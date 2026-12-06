@@ -17,6 +17,9 @@ namespace components::sql::transform {
             if (std::strcmp(method, "btree") == 0) {
                 return logical_plan::index_type::single;
             }
+            if (std::strcmp(method, "nsg") == 0) {
+                return logical_plan::index_type::nsg;
+            }
             return logical_plan::index_type::no_valid;
         }
     } // namespace
@@ -56,7 +59,7 @@ namespace components::sql::transform {
         if (type == logical_plan::index_type::no_valid) {
             std::pmr::string msg{"CREATE INDEX ... USING ", resource_};
             msg += node.accessMethod;
-            msg += " is not implemented; supported access methods are btree and hash — no index was created";
+            msg += " is not implemented; supported access methods are btree, hash and nsg — no index was created";
             return core::error_t(core::error_code_t::unimplemented_yet, std::move(msg));
         }
 

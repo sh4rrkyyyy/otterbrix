@@ -1,5 +1,6 @@
 #include "manager_index.hpp"
 #include "index_types.hpp"
+#include "nsg_index_agent.hpp"
 #include <services/dev_pump.hpp>
 
 #include <actor-zeta/spawn.hpp>
@@ -109,6 +110,10 @@ namespace services::index {
                                       const components::index::keys_base_storage_t& keys) {
         const index_record_t* unordered_match = nullptr;
         for (const auto& record : records) {
+            if (record.type != components::logical_plan::index_type::single &&
+                record.type != components::logical_plan::index_type::hashed) {
+                continue;
+            }
             if (record.keys != keys) {
                 continue;
             }
@@ -283,6 +288,7 @@ namespace services::index {
         , mirrored_ranges_(resource)
         , bitcask_agents_owned_(resource)
         , btree_agents_owned_(resource)
+        , nsg_agents_owned_(resource)
         , parked_agents_(resource)
         , pending_void_(resource)
         , pump_(pump) {
@@ -392,7 +398,9 @@ namespace services::index {
     // The mutex is taken between the push and the notify, so the loop either sees the message before
     // it sleeps or is already waiting when the notify comes.
     void manager_index_t::wake_loop_() noexcept {
-        { std::lock_guard<std::mutex> guard(mutex_); }
+        {
+            std::lock_guard<std::mutex> guard(mutex_);
+        }
         pump_cv_.notify_one();
     }
 
@@ -694,6 +702,12 @@ namespace services::index {
                 return;
             }
         }
+        for (auto& agent : nsg_agents_owned_) {
+            if (agent && agent->address() == addr) {
+                scheduler_->enqueue(agent.get());
+                return;
+            }
+        }
     }
 
     core::result_wrapper_t<manager_index_t::spawned_agent_t>
@@ -751,6 +765,7 @@ namespace services::index {
         };
         take(bitcask_agents_owned_, dying.bitcask);
         take(btree_agents_owned_, dying.btree);
+        take(nsg_agents_owned_, dying.nsg);
         return dying;
     }
 
@@ -781,8 +796,8 @@ namespace services::index {
             }
             return false;
         };
-        if (!take(bitcask_agents_owned_, dying.bitcask)) {
-            take(btree_agents_owned_, dying.btree);
+        if (!take(bitcask_agents_owned_, dying.bitcask) && !take(btree_agents_owned_, dying.btree)) {
+            take(nsg_agents_owned_, dying.nsg);
         }
         return dying;
     }
@@ -790,7 +805,7 @@ namespace services::index {
     std::pmr::vector<manager_index_t::unique_future<void>>
     manager_index_t::send_drop_to_detached(detached_agents_t& dying, session_id_t session) {
         std::pmr::vector<unique_future<void>> futures(resource_);
-        futures.reserve(dying.bitcask.size() + dying.btree.size());
+        futures.reserve(dying.bitcask.size() + dying.btree.size() + dying.nsg.size());
         auto send_drop = [&](auto& owned) {
             for (auto& agent : owned) {
                 if (!agent) {
@@ -806,6 +821,7 @@ namespace services::index {
         };
         send_drop(dying.bitcask);
         send_drop(dying.btree);
+        send_drop(dying.nsg);
         return futures;
     }
 
@@ -815,6 +831,9 @@ namespace services::index {
         }
         for (auto& agent : dying.btree) {
             parked_agents_.btree.emplace_back(std::move(agent));
+        }
+        for (auto& agent : dying.nsg) {
+            parked_agents_.nsg.emplace_back(std::move(agent));
         }
     }
 
@@ -868,7 +887,7 @@ namespace services::index {
         }
 
         if (type != components::logical_plan::index_type::single &&
-            type != components::logical_plan::index_type::hashed) {
+            type != components::logical_plan::index_type::hashed && type != components::logical_plan::index_type::nsg) {
             co_return core::error_t{core::error_code_t::unimplemented_yet,
                                     std::pmr::string{"unsupported index type", resource_}};
         }
@@ -879,6 +898,17 @@ namespace services::index {
                 std::pmr::string{"index create: multi-column indexes are not supported by any backend; the "
                                  "index would silently store only its first key's column",
                                  resource_}};
+        }
+
+        if (type == components::logical_plan::index_type::nsg) {
+            auto agent = nsg_index_agent_t::create(resource_, table_oid);
+            if (agent.has_error()) {
+                co_return agent.error();
+            }
+            const auto address = agent.value()->address();
+            nsg_agents_owned_.emplace_back(std::move(agent.value()));
+            it->second.push_back(index_record_t{index_oid, std::move(keys), type, false, address, built_compact_epoch});
+            co_return core::error_t::no_error();
         }
 
         if (path_db_.empty()) {
@@ -1441,6 +1471,10 @@ namespace services::index {
         }
 
         const auto* record = match_index(it->second, keys, preferred_type);
+        if (record != nullptr && record->type != components::logical_plan::index_type::single &&
+            record->type != components::logical_plan::index_type::hashed) {
+            record = nullptr;
+        }
         if (record == nullptr) {
             record = match_index(it->second, keys);
         }
@@ -1781,6 +1815,7 @@ namespace services::index {
             OTB_ZONE_N("index_manager::on_horizon_advanced/reap");
             parked_agents_.bitcask.clear();
             parked_agents_.btree.clear();
+            parked_agents_.nsg.clear();
 
             for (auto it = dropped_table_agents_.begin(); it != dropped_table_agents_.end();) {
                 if (it->second < new_horizon) {
@@ -1792,6 +1827,9 @@ namespace services::index {
                     }
                     for (auto& agent : oid_agents.btree) {
                         dying.btree.emplace_back(std::move(agent));
+                    }
+                    for (auto& agent : oid_agents.nsg) {
+                        dying.nsg.emplace_back(std::move(agent));
                     }
                     it = dropped_table_agents_.erase(it);
                 } else {
