@@ -18,6 +18,8 @@ namespace components::logical_plan {
                 return catalog::indtype::hashed;
             case index_type::wildcard:
                 return catalog::indtype::wildcard;
+            case index_type::nsg:
+                return catalog::indtype::nsg;
             case index_type::no_valid:
                 return 0;
         }
@@ -36,6 +38,8 @@ namespace components::logical_plan {
                 return index_type::hashed;
             case catalog::indtype::wildcard:
                 return index_type::wildcard;
+            case catalog::indtype::nsg:
+                return index_type::nsg;
             default:
                 return index_type::no_valid;
         }
@@ -67,6 +71,8 @@ namespace components::logical_plan {
                 return "hashed";
             case index_type::wildcard:
                 return "wildcard";
+            case index_type::nsg:
+                return "nsg";
             case index_type::no_valid:
                 return "no_valid";
         }

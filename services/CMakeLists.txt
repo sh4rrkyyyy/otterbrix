@@ -51,6 +51,8 @@ set(${PROJECT_NAME}_SOURCES
         index/manager_index.cpp
         index/index_rebuild_driver.cpp
         index/index_types.cpp
+        index/nsg_index.cpp
+        index/nsg_index_agent.cpp
 
     # wal
         wal/wal_binary.cpp
@@ -101,6 +103,9 @@ target_link_libraries(
         actor-zeta::actor-zeta
         Boost::boost
         spdlog::spdlog
+
+        PUBLIC
+        faiss
 )
 
 target_include_directories(

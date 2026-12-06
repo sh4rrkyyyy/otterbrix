@@ -56,6 +56,7 @@
 #include <components/table/column_definition.hpp>
 #include <components/types/type_spec_codec.hpp>
 #include <components/vector/vector_builders.hpp>
+#include <limits>
 #include <list>
 #include <optional>
 #include <queue>
@@ -3674,14 +3675,32 @@ namespace services::dispatcher {
                     }
                 }
                 auto& keys = idx_node->keys();
-                // The encoders below have no error channel (abort in Debug, wrong rows under NDEBUG).
-                const bool ordered_index = idx_node->type() != components::logical_plan::index_type::hashed;
                 for (auto& key : keys) {
                     auto key_res = validation::validate_key(resource, key, &table_schema, nullptr, context.column_uses);
                     if (key_res.has_error()) {
                         return key_res.convert_error<named_schema>();
                     }
                     const auto& key_type = key_res.value().front().type;
+                    if (idx_node->type() == components::logical_plan::index_type::nsg) {
+                        if (key_type.type() != logical_type::ARRAY ||
+                            key_type.child_type().type() != logical_type::FLOAT) {
+                            return core::error_t{
+                                core::error_code_t::invalid_parameter,
+                                std::pmr::string{"CREATE INDEX USING nsg requires a FLOAT array column", resource}};
+                        }
+
+                        if (auto dimension = key_type.extension_as<array_logical_type_extension>()->size();
+                            dimension == 0 || dimension > static_cast<uint64_t>(std::numeric_limits<int>::max())) {
+                            return core::error_t{
+                                core::error_code_t::invalid_parameter,
+                                std::pmr::string{
+                                    "CREATE INDEX USING nsg: array dimension must be positive and fit in int",
+                                    resource}};
+                        }
+                        continue;
+                    }
+                    // The encoders below have no error channel (abort in Debug, wrong rows under NDEBUG).
+                    const bool ordered_index = idx_node->type() != components::logical_plan::index_type::hashed;
                     if (!components::index::codec::is_representable_index_key_type(key_type.type(), ordered_index)) {
                         std::string message = "CREATE INDEX: key '" + key.as_string() + "' has type " +
                                               components::catalog::describe_type(key_type) +

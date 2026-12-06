@@ -97,7 +97,7 @@ namespace components::logical_plan {
             if (!is_range && has_index_on(oid, key, index_type::hashed)) {
                 return index_type::hashed;
             }
-            if (is_range && has_index_on(oid, key, index_type::single)) {
+            if (has_index_on(oid, key, index_type::single)) {
                 return index_type::single;
             }
             return index_type::no_valid;

@@ -18,6 +18,7 @@ namespace components::logical_plan {
         multikey,
         hashed,
         wildcard,
+        nsg,
         no_valid = 255
     };
 

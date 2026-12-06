@@ -144,6 +144,7 @@ endif()
 
 find_package(absl CONFIG REQUIRED)
 find_package(re2 CONFIG REQUIRED)
+find_package(faiss 1.12.0 CONFIG REQUIRED)
 
 
 # conan

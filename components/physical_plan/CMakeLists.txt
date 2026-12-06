@@ -105,6 +105,9 @@ target_link_libraries(
         absl::node_hash_map
         absl::int128
         Boost::boost
+
+        PRIVATE
+        faiss
 )
 
 target_include_directories(otterbrix_${PROJECT_NAME} PUBLIC

@@ -14,6 +14,7 @@
 #include "bitcask_index_agent.hpp"
 #include "btree_index_agent.hpp"
 #include "index_agent_contract.hpp"
+#include "nsg_index_agent.hpp"
 #include <atomic>
 #include <boost/lockfree/queue.hpp>
 #include <chrono>
@@ -357,20 +358,23 @@ namespace services::index {
         // Abort mirror of table_dropped_committed: erases, not remaps, since the table must stay indexed.
         void forget_aborted_drops(uint64_t txn_id, const std::vector<components::catalog::oid_t>& oids);
 
-        // Two vectors, not one polymorphic vector: the owning deleter returns sizeof(STATIC T) to
+        // Not one polymorphic vector because the owning deleter returns sizeof(STATIC T) to
         // the pool, so erasing through a common base would free the wrong size.
         std::pmr::vector<bitcask_index_agent_ptr> bitcask_agents_owned_;
         std::pmr::vector<btree_index_agent_ptr> btree_agents_owned_;
+        std::pmr::vector<nsg_index_agent_ptr> nsg_agents_owned_;
 
         struct detached_agents_t {
             std::pmr::vector<bitcask_index_agent_ptr> bitcask;
             std::pmr::vector<btree_index_agent_ptr> btree;
+            std::pmr::vector<nsg_index_agent_ptr> nsg;
 
             explicit detached_agents_t(std::pmr::memory_resource* resource)
                 : bitcask(resource)
-                , btree(resource) {}
+                , btree(resource)
+                , nsg(resource) {}
 
-            [[nodiscard]] bool empty() const noexcept { return bitcask.empty() && btree.empty(); }
+            [[nodiscard]] bool empty() const noexcept { return bitcask.empty() && btree.empty() && nsg.empty(); }
         };
 
         // A detached agent keeps its own mailbox. Destroying it while something is still queued makes

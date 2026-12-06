@@ -54,6 +54,7 @@ class OtterbrixConan(ConanFile):
         self.requires("re2/20240702")
         self.requires("benchmark/1.6.1")
         self.requires("actor-zeta/2.0.1", transitive_headers=True)
+        self.requires("faiss/1.12.0")
 
     def build_requirements(self):
         self.tool_requires("bison/3.8.2")

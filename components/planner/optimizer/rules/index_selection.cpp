@@ -9,11 +9,6 @@ namespace components::planner::optimizer {
         namespace lp = components::logical_plan;
         namespace ce = components::expressions;
 
-        bool is_range(ce::compare_type compare) noexcept {
-            return compare == ce::compare_type::lt || compare == ce::compare_type::lte ||
-                   compare == ce::compare_type::gt || compare == ce::compare_type::gte;
-        }
-
         bool an_index_reads(ce::compare_type compare) noexcept {
             switch (compare) {
                 case ce::compare_type::eq:
@@ -51,15 +46,12 @@ namespace components::planner::optimizer {
                 return;
             }
             const auto& key = ce::as_key(key_on_left ? compare.left() : compare.right());
-            if (!indexes.has_index_on(oid, key)) {
-                return;
-            }
-            if (is_range(compare.type()) && !indexes.has_index_on_with_other_type(oid, key, lp::index_type::hashed)) {
-                return;
-            }
             const auto read = key_on_left ? compare.type() : mirror_compare(compare.type());
-            match.set_index(
-                lp::index_choice_t{key_on_left, read, indexes.preferred_index_type_for_compare(oid, key, read)});
+            const auto type = indexes.preferred_index_type_for_compare(oid, key, read);
+            if (type == lp::index_type::no_valid) {
+                return;
+            }
+            match.set_index(lp::index_choice_t{key_on_left, read, type});
         }
 
         void walk(const lp::node_ptr& node, const lp::index_facts_t& indexes) {

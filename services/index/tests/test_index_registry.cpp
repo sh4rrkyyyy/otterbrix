@@ -130,3 +130,21 @@ TEST_CASE("services::index::no_valid_names_no_backend") {
     CHECK(match_index(records, k, index_type::no_valid) == nullptr);
     CHECK(match_index(records, k) != nullptr);
 }
+
+TEST_CASE("services::index::untyped_comparison_lookup_does_not_use_nsg") {
+    auto resource = core::pmr::otterbrix_resource();
+    index_records_t records(&resource);
+    const auto k = one_key(&resource, "k");
+    auto nsg = make_record(components::catalog::oid_t{601}, one_key(&resource, "k"), index_type::nsg);
+    nsg.ordered = false;
+    records.push_back(std::move(nsg));
+
+    REQUIRE(match_index(records, k) == nullptr);
+    REQUIRE(match_index(records, k, index_type::nsg) != nullptr);
+
+    records.push_back(make_record(components::catalog::oid_t{602}, one_key(&resource, "k"), index_type::hashed));
+    REQUIRE(match_index(records, k) == match_index_relid(records, components::catalog::oid_t{602}));
+
+    records.push_back(make_record(components::catalog::oid_t{603}, one_key(&resource, "k"), index_type::single));
+    REQUIRE(match_index(records, k) == match_index_relid(records, components::catalog::oid_t{603}));
+}
