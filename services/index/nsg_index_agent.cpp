@@ -3,6 +3,8 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <ranges>
+#include <vector>
 
 namespace services::index {
     core::result_wrapper_t<nsg_index_agent_t::agent_ptr_t>
@@ -55,6 +57,8 @@ namespace services::index {
             case actor_zeta::msg_id<nsg_index_agent_t, &nsg_index_agent_t::force_flush>:
                 co_await actor_zeta::dispatch(this, &nsg_index_agent_t::force_flush, msg);
                 break;
+            case actor_zeta::msg_id<nsg_index_agent_t, &nsg_index_agent_t::search_within_radius>:
+                co_await actor_zeta::dispatch(this, &nsg_index_agent_t::search_within_radius, msg);
             default:
                 break;
         }
@@ -65,13 +69,12 @@ namespace services::index {
         using components::types::array_logical_type_extension;
         using components::types::logical_type;
 
-        auto* resource = coordinates_.get_allocator().resource();
         if (is_dropped_) {
             co_return dropped_error();
         }
         if (index_) {
             co_return core::error_t{core::error_code_t::unimplemented_yet,
-                                    std::pmr::string{"NSG modifications are not supported", resource}};
+                                    std::pmr::string{"NSG modifications are not supported", resource()}};
         }
 
         size_t dimension = dimension_;
@@ -82,24 +85,24 @@ namespace services::index {
             }
             if (type.type() != logical_type::ARRAY || type.child_type().type() != logical_type::FLOAT) {
                 co_return core::error_t{core::error_code_t::invalid_parameter,
-                                        std::pmr::string{"NSG requires FLOAT arrays", resource}};
+                                        std::pmr::string{"NSG requires FLOAT arrays", resource()}};
             }
             const auto array_size = type.extension_as<array_logical_type_extension>()->size();
             if (array_size == 0 || array_size > static_cast<uint64_t>(std::numeric_limits<int>::max())) {
                 co_return core::error_t{core::error_code_t::invalid_parameter,
-                                        std::pmr::string{"NSG array dimension is out of range", resource}};
+                                        std::pmr::string{"NSG array dimension is out of range", resource()}};
             }
             if (dimension == 0) {
                 dimension = static_cast<size_t>(array_size);
             }
             if (array_size != dimension) {
                 co_return core::error_t{core::error_code_t::invalid_parameter,
-                                        std::pmr::string{"NSG array dimension must match the index", resource}};
+                                        std::pmr::string{"NSG array dimension must match the index", resource()}};
             }
         }
 
-        std::pmr::vector<float> coordinates(resource);
-        std::pmr::vector<int64_t> row_ids(resource);
+        std::pmr::vector<float> coordinates(resource());
+        std::pmr::vector<int64_t> row_ids(resource());
         size_t offset = 0;
         for (const auto& [vec, size] : values.keys) {
             if (vec.type().type() == logical_type::NA) {
@@ -122,7 +125,7 @@ namespace services::index {
                     const float value = element.leaf->data<float>()[element.index];
                     if (!std::isfinite(value)) {
                         co_return core::error_t{core::error_code_t::invalid_parameter,
-                                                std::pmr::string{"NSG coordinates must be finite", resource}};
+                                                std::pmr::string{"NSG coordinates must be finite", resource()}};
                     }
                     coordinates.push_back(value);
                 }
@@ -144,33 +147,32 @@ namespace services::index {
     }
 
     core::error_t nsg_index_agent_t::finish_build() {
-        auto* resource = coordinates_.get_allocator().resource();
         if (dimension_ == 0) {
             return core::error_t{core::error_code_t::invalid_parameter,
-                                 std::pmr::string{"NSG build requires typed array data", resource}};
+                                 std::pmr::string{"NSG build requires typed array data", resource()}};
         }
-        index_.emplace(resource, static_cast<int>(dimension_), max_neighbors_);
+        index_.emplace(resource(), static_cast<int>(dimension_), max_neighbors_);
         if (auto error = index_->build(coordinates_); error.contains_error()) {
             index_.reset();
             return error;
         }
 
         // Faiss owns a copy of the coordinates; release the build buffer.
-        std::pmr::vector<float> empty(coordinates_.get_allocator());
+        std::pmr::vector<float> empty(resource());
         coordinates_.swap(empty);
         return core::error_t::no_error();
     }
     core::error_t nsg_index_agent_t::dropped_error() const {
         return core::error_t{core::error_code_t::object_not_in_prerequisite_state,
-                             std::pmr::string{"NSG index has been dropped", coordinates_.get_allocator().resource()}};
+                             std::pmr::string{"NSG index has been dropped", resource()}};
     }
 
     void nsg_index_agent_t::clear_data() {
         index_.reset();
         dimension_ = 0;
-        std::pmr::vector<float> coordinates(coordinates_.get_allocator());
+        std::pmr::vector<float> coordinates(resource());
         coordinates_.swap(coordinates);
-        std::pmr::vector<int64_t> row_ids(row_ids_.get_allocator());
+        std::pmr::vector<int64_t> row_ids(resource());
         row_ids_.swap(row_ids);
     }
 
@@ -193,9 +195,8 @@ namespace services::index {
         if (is_dropped_) {
             co_return dropped_error();
         }
-        co_return core::error_t{
-            core::error_code_t::unimplemented_yet,
-            std::pmr::string{"NSG deletions are not supported", coordinates_.get_allocator().resource()}};
+        co_return core::error_t{core::error_code_t::unimplemented_yet,
+                                std::pmr::string{"NSG deletions are not supported", resource()}};
     }
 
     nsg_index_agent_t::unique_future<core::error_t>
@@ -214,9 +215,8 @@ namespace services::index {
         if (is_dropped_) {
             co_return dropped_error();
         }
-        co_return core::error_t{
-            core::error_code_t::unimplemented_yet,
-            std::pmr::string{"NSG deletions are not supported", coordinates_.get_allocator().resource()}};
+        co_return core::error_t{core::error_code_t::unimplemented_yet,
+                                std::pmr::string{"NSG deletions are not supported", resource()}};
     }
 
     nsg_index_agent_t::unique_future<core::error_t> nsg_index_agent_t::revert_inserts(session_id_t, uint64_t) {
@@ -245,9 +245,8 @@ namespace services::index {
         if (is_dropped_) {
             co_return dropped_error();
         }
-        co_return core::error_t{
-            core::error_code_t::unimplemented_yet,
-            std::pmr::string{"NSG scalar search is not supported", coordinates_.get_allocator().resource()}};
+        co_return core::error_t{core::error_code_t::unimplemented_yet,
+                                std::pmr::string{"NSG scalar search is not supported", resource()}};
     }
 
     nsg_index_agent_t::unique_future<core::error_t> nsg_index_agent_t::force_flush(session_id_t) {
@@ -256,4 +255,26 @@ namespace services::index {
         }
         co_return core::error_t::no_error();
     }
+
+    nsg_index_agent_t::unique_future<core::result_wrapper_t<std::pmr::vector<int64_t>>>
+    nsg_index_agent_t::search_within_radius(std::pmr::vector<float> query, double radius, size_t search_width) {
+        if (is_dropped_) {
+            co_return dropped_error();
+        }
+        if (!index_) {
+            co_return core::error_t{core::error_code_t::object_not_in_prerequisite_state,
+                                    std::pmr::string{"NSG index is not built", resource()}};
+        }
+        auto const window_nodes = index_->search_within_radius(query, radius, search_width);
+        if (window_nodes.has_error()) {
+            co_return window_nodes.error();
+        }
+        std::pmr::vector<int64_t> res(resource());
+        res.reserve(window_nodes.value().size());
+        for (auto node : window_nodes.value()) {
+            res.push_back(row_ids_[static_cast<size_t>(node)]);
+        }
+        co_return res;
+    }
+
 } // namespace services::index

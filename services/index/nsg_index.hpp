@@ -12,7 +12,7 @@ namespace services::index {
 
     class nsg_index_t final {
     public:
-        using vertex_id_t = int32_t;
+        using node_id_t = int32_t;
 
         nsg_index_t(std::pmr::memory_resource* resource, int dimension, int max_neighbors = 32);
         ~nsg_index_t() = default;
@@ -25,11 +25,20 @@ namespace services::index {
         [[nodiscard]] size_t size() const noexcept;
         [[nodiscard]] size_t dimension() const noexcept;
 
-        [[nodiscard]] core::result_wrapper_t<std::span<const float>> get_vector(vertex_id_t vertex) const;
-        [[nodiscard]] core::result_wrapper_t<std::span<const vertex_id_t>> get_neighbors(vertex_id_t vertex) const;
-        [[nodiscard]] core::result_wrapper_t<vertex_id_t> entrypoint() const;
+        [[nodiscard]] core::result_wrapper_t<std::span<const float>> get_vector(node_id_t vertex) const;
+        [[nodiscard]] core::result_wrapper_t<std::span<const node_id_t>> get_neighbors(node_id_t vertex) const;
+        [[nodiscard]] core::result_wrapper_t<node_id_t> entrypoint() const;
+
+        [[nodiscard]] core::result_wrapper_t<std::pmr::vector<node_id_t>>
+        search_within_radius(std::span<const float> query_vec, double radius, size_t search_width) const;
 
     private:
+        struct candidate_t {
+            node_id_t vertex{};
+            float dist{};
+        };
+
+        core::result_wrapper_t<float> get_l2_sqr_distance(std::span<const float> query_vec, node_id_t v) const;
         std::pmr::memory_resource* resource_;
         faiss::IndexNSGFlat index_;
     };

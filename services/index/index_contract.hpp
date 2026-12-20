@@ -109,6 +109,13 @@ namespace services::index {
                                    bool hides_own_deletes,
                                    components::graph_execution_context context);
 
+        unique_future<core::result_wrapper_t<index_search_result_t>>
+        search_within_radius(components::catalog::oid_t table_oid,
+                             components::index::keys_base_storage_t keys,
+                             std::pmr::vector<float> query,
+                             double radius,
+                             size_t search_width);
+
         // Reports the first refusal, or an unflushed index could read as flushed to a truncating checkpoint.
         unique_future<core::error_t> flush_all_indexes(session_id_t session);
 
@@ -172,7 +179,8 @@ namespace services::index {
                                                             &index_contract::mark_table_dropped,
                                                             &index_contract::table_dropped_committed,
                                                             &index_contract::abort_transaction,
-                                                            &index_contract::apply_wal_record_for_index>;
+                                                            &index_contract::apply_wal_record_for_index,
+                                                            &index_contract::search_within_radius>;
 
         index_contract() = delete;
     };

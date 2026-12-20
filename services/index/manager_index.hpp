@@ -223,6 +223,13 @@ namespace services::index {
                                    bool hides_own_deletes,
                                    components::graph_execution_context context);
 
+        unique_future<core::result_wrapper_t<index_search_result_t>>
+        search_within_radius(components::catalog::oid_t table_oid,
+                             components::index::keys_base_storage_t keys,
+                             std::pmr::vector<float> query,
+                             double radius,
+                             size_t search_width);
+
         unique_future<core::error_t> flush_all_indexes(session_id_t session);
 
         // An engine's positional row refs would break on compact.
@@ -274,7 +281,8 @@ namespace services::index {
                                                        &manager_index_t::mark_table_dropped,
                                                        &manager_index_t::table_dropped_committed,
                                                        &manager_index_t::abort_transaction,
-                                                       &manager_index_t::apply_wal_record_for_index>;
+                                                       &manager_index_t::apply_wal_record_for_index,
+                                                       &manager_index_t::search_within_radius>;
 
     private:
 #ifdef DEV_MODE

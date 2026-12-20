@@ -474,6 +474,10 @@ namespace services::index {
                 co_await actor_zeta::dispatch(this, &manager_index_t::search_with_preferred_type, msg);
                 break;
             }
+            case actor_zeta::msg_id<manager_index_t, &manager_index_t::search_within_radius>: {
+                co_await actor_zeta::dispatch(this, &manager_index_t::search_within_radius, msg);
+                break;
+            }
             case actor_zeta::msg_id<manager_index_t, &manager_index_t::flush_all_indexes>: {
                 co_await actor_zeta::dispatch(this, &manager_index_t::flush_all_indexes, msg);
                 break;
@@ -1511,6 +1515,39 @@ namespace services::index {
             co_return agent_result.error();
         }
         // A superset filter, deliberately: which committed rows a reader may see is the table's decision.
+        co_return index_search_result_t{std::move(agent_result.value()), built_epoch};
+    }
+
+    manager_index_t::unique_future<core::result_wrapper_t<index_search_result_t>>
+    manager_index_t::search_within_radius(components::catalog::oid_t table_oid,
+                                          components::index::keys_base_storage_t keys,
+                                          std::pmr::vector<float> query,
+                                          double radius,
+                                          size_t search_width) {
+        const auto it = indexes_per_oid_.find(table_oid);
+        if (it == indexes_per_oid_.end()) {
+            co_return core::error_t{core::error_code_t::internal_error,
+                                    std::pmr::string{"index search: no index engine for the table oid", resource_}};
+        }
+
+        const auto* record = match_index(it->second, keys, components::logical_plan::index_type::nsg);
+        if (!record) {
+            co_return core::error_t{core::error_code_t::internal_error,
+                                    std::pmr::string{"index search: no NSG index on the requested key", resource_}};
+        }
+
+        auto agent_addr = record->address;
+        const uint64_t built_epoch = record->built_compact_epoch;
+#ifdef DEV_MODE
+        g_index_agent_reads.fetch_add(1, std::memory_order_relaxed);
+#endif
+        auto [needs_sched, agent_future] = actor_zeta::otterbrix::send(
+            agent_addr, &nsg_index_agent_t::search_within_radius, std::move(query), radius, search_width);
+        schedule_agent(agent_addr, needs_sched);
+        auto agent_result = co_await std::move(agent_future);
+        if (agent_result.has_error()) {
+            co_return agent_result.error();
+        }
         co_return index_search_result_t{std::move(agent_result.value()), built_epoch};
     }
 

@@ -53,17 +53,32 @@ namespace services::index {
                   bool hides_own_deletes);
         unique_future<core::error_t> force_flush(session_id_t session);
 
-        using dispatch_traits = actor_zeta::implements<index_agent_contract,
-                                                       &nsg_index_agent_t::drop,
-                                                       &nsg_index_agent_t::clear,
-                                                       &nsg_index_agent_t::stage_inserts,
-                                                       &nsg_index_agent_t::stage_deletes,
-                                                       &nsg_index_agent_t::commit_inserts,
-                                                       &nsg_index_agent_t::commit_deletes,
-                                                       &nsg_index_agent_t::revert_inserts,
-                                                       &nsg_index_agent_t::revert_deletes,
-                                                       &nsg_index_agent_t::read_rows,
-                                                       &nsg_index_agent_t::force_flush>;
+        unique_future<core::result_wrapper_t<std::pmr::vector<int64_t>>>
+        search_within_radius(std::pmr::vector<float> query, double radius, size_t search_width);
+
+        using contract_dispatch_traits = actor_zeta::implements<index_agent_contract,
+                                                                &nsg_index_agent_t::drop,
+                                                                &nsg_index_agent_t::clear,
+                                                                &nsg_index_agent_t::stage_inserts,
+                                                                &nsg_index_agent_t::stage_deletes,
+                                                                &nsg_index_agent_t::commit_inserts,
+                                                                &nsg_index_agent_t::commit_deletes,
+                                                                &nsg_index_agent_t::revert_inserts,
+                                                                &nsg_index_agent_t::revert_deletes,
+                                                                &nsg_index_agent_t::read_rows,
+                                                                &nsg_index_agent_t::force_flush>;
+
+        // TODO: make new contract for graph index
+        struct dispatch_traits : contract_dispatch_traits {
+        private:
+            template<typename... Methods>
+            static auto append(actor_zeta::type_traits::type_list<Methods...>)
+                -> actor_zeta::type_traits::type_list<Methods...,
+                                                      actor_zeta::method<&nsg_index_agent_t::search_within_radius>>;
+
+        public:
+            using methods = decltype(append(contract_dispatch_traits::methods{}));
+        };
 
         auto make_type() const noexcept -> const char*;
         actor_zeta::behavior_t behavior(actor_zeta::mailbox::message* msg);
