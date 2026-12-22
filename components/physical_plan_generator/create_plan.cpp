@@ -174,7 +174,7 @@ namespace services::planner {
                               const components::compute::function_registry_t& function_registry,
                               const components::logical_plan::node_ptr& node,
                               components::logical_plan::limit_t limit,
-                              const components::logical_plan::storage_parameters* params) {
+                              components::logical_plan::storage_parameters* params) {
         OTB_ZONE_N("plan_generator::create_plan");
         switch (node->type()) {
             case node_type::aggregate_t:

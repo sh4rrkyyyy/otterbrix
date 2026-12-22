@@ -5,6 +5,7 @@
 #include "optimizer/rules/drop_redundant_distinct.hpp"
 #include "optimizer/rules/eager_aggregation.hpp"
 #include "optimizer/rules/hash_join.hpp"
+#include "optimizer/rules/range_join.hpp"
 #include "optimizer/rules/index_selection.hpp"
 #include "optimizer/rules/promote_cross_join.hpp"
 #include "optimizer/rules/pushdown_filter.hpp"
@@ -56,6 +57,7 @@ namespace components::planner {
         node = optimizer::pushdown_cte_filter(resource, std::move(node));
         node = optimizer::pushdown_filter(resource, std::move(node));
         node = optimizer::rewrite_hash_joins(resource, std::move(node));
+        node = optimizer::rewrite_range_joins(resource, std::move(node), indexes);
 
         // Eager (partial) aggregation pushdown through an INNER equi-join: push a
         // MIN/MAX partial reduce onto the single join side that owns every group key

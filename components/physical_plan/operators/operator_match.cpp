@@ -66,7 +66,8 @@ namespace components::operators {
         return core::error_t::no_error();
     }
 
-    core::error_t operator_match_t::push(pipeline::context_t* ctx, vector::data_chunk_t&& input, chunks_vector_t& out) {
+    actor_zeta::unique_future<core::error_t>
+    operator_match_t::push(pipeline::context_t* ctx, vector::data_chunk_t&& input, chunks_vector_t& out) {
         OTB_ZONE_N("op::match::push");
         // Streaming filter: run the per-chunk filter+projection on the single batch
         // handed in via `input`. The predicate + projection metadata depend only on the
@@ -101,30 +102,32 @@ namespace components::operators {
                                                                 expression_.get(),
                                                                 stream_types_);
                 if (built.has_error()) {
-                    return built.error();
+                    return actor_zeta::make_ready_future(stream_resource_, core::error_t{built.error()});
                 }
                 graph_ = std::move(built.value());
             }
             stream_ready_ = true;
         }
         if (condition_ == expressions::condition_kind::never) {
-            return core::error_t::no_error();
+            return actor_zeta::make_ready_future(stream_resource_, core::error_t::no_error());
         }
         std::optional<vector::data_chunk_t> produced;
         if (graph_) {
             // rebound per outer row by LATERAL, so the parameters are re-read for every chunk
             graph_->set_parameters(&ctx->parameters);
             if (auto error = graph_->process(input, ctx->execution_context); error.contains_error()) {
-                return error;
+                return actor_zeta::make_ready_future(stream_resource_, std::move(error));
             }
             auto computed = graph_->finalize(ctx->execution_context, input.size());
             if (computed.has_error()) {
-                return computed.error();
+                return actor_zeta::make_ready_future(stream_resource_, core::error_t{computed.error()});
             }
             produced = std::move(computed.value());
         }
         const vector::vector_t* decisions = produced.has_value() ? &produced->data.front() : nullptr;
-        return filter_batch_(stream_resource_, decisions, stream_types_, input, stream_limit_total_, out);
+        return actor_zeta::make_ready_future(
+            stream_resource_,
+            filter_batch_(stream_resource_, decisions, stream_types_, input, stream_limit_total_, out));
     }
 
     core::error_t operator_match_t::finalize(pipeline::context_t* /*ctx*/, chunks_vector_t& out) {

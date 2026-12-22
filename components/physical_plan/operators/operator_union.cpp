@@ -155,11 +155,12 @@ namespace components::operators {
         emit_shape_if_silent();
     }
 
-    core::error_t operator_union_t::push(pipeline::context_t*, vector::data_chunk_t&& input, chunks_vector_t&) {
+    actor_zeta::unique_future<core::error_t>
+    operator_union_t::push(pipeline::context_t*, vector::data_chunk_t&& input, chunks_vector_t&) {
         OTB_ZONE_N("op::union::push");
         // Blocking sink: accumulate the left batch; the right side is not readable until finalize()
         buffered_left_.emplace_back(std::move(input));
-        return core::error_t::no_error();
+        return actor_zeta::make_ready_future(resource(), core::error_t::no_error());
     }
 
     core::error_t operator_union_t::finalize(pipeline::context_t*, chunks_vector_t& out) {

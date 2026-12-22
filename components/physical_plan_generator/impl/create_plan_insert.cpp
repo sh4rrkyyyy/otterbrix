@@ -13,7 +13,7 @@ namespace services::planner::impl {
     plan_result_t create_plan_insert(const context_storage_t& context,
                                      const components::compute::function_registry_t& function_registry,
                                      const components::logical_plan::node_ptr& node,
-                                     const components::logical_plan::storage_parameters* params) {
+                                     components::logical_plan::storage_parameters* params) {
         const auto* node_insert = static_cast<const components::logical_plan::node_insert_t*>(node.get());
         auto returning = build_returning_columns(context.resource, node_insert->returning());
         std::pmr::vector<components::catalog::oid_t> attoids(context.resource);

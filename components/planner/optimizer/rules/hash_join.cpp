@@ -1,8 +1,6 @@
 #include "hash_join.hpp"
 
-#include "conjunct_utils.hpp"
-
-#include <cstdint>
+#include "join_utils.hpp"
 
 #include <components/expressions/compare_expression.hpp>
 #include <components/logical_plan/node_join.hpp>
@@ -13,23 +11,6 @@ namespace components::planner::optimizer {
     namespace {
         namespace ce = components::expressions;
         namespace lp = components::logical_plan;
-
-        constexpr size_t left_input = 0;
-        constexpr size_t right_input = 1;
-        constexpr size_t no_input = SIZE_MAX;
-
-        // A multi-element path is a nested-struct field access; those keys stay on the nested-loop join.
-        size_t operand_side(ce::param_storage& operand, size_t left_width) {
-            return operand_input(
-                operand,
-                [left_width](const ce::key_t& key) {
-                    if (key.path().size() != 1) {
-                        return no_input;
-                    }
-                    return key.path().front() < left_width ? left_input : right_input;
-                },
-                no_input);
-        }
 
         // A single eq whose operands each read one side, one per side; the left side's operand is moved first.
         bool is_hash_condition(const ce::expression_ptr& expr, size_t left_width) {
@@ -63,9 +44,6 @@ namespace components::planner::optimizer {
         }
 
         lp::node_ptr try_rewrite_join(const lp::node_ptr& node) {
-            if (node->type() != lp::node_type::join_t) {
-                return node;
-            }
             auto* join = static_cast<lp::node_join_t*>(node.get());
             if (!is_equi_joinable(*join) || node->expressions().empty() ||
                 !node->children().front()->has_output_types()) {
@@ -76,21 +54,11 @@ namespace components::planner::optimizer {
             }
             return node;
         }
-
-        lp::node_ptr walk(const lp::node_ptr& node) {
-            if (!node) {
-                return node;
-            }
-            for (auto& child : node->children()) {
-                child = walk(child);
-            }
-            return try_rewrite_join(node);
-        }
     } // namespace
 
     logical_plan::node_ptr rewrite_hash_joins(std::pmr::memory_resource* /*resource*/, logical_plan::node_ptr root) {
         OTB_ZONE_N("optimizer::rewrite_hash_joins");
-        return walk(root);
+        return walk_join(root, try_rewrite_join);
     }
 
 } // namespace components::planner::optimizer

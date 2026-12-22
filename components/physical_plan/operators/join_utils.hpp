@@ -63,6 +63,13 @@ namespace components::operators::join_detail {
                              std::vector<size_t>& indices_left,
                              std::vector<size_t>& indices_right);
 
+    void compute_join_layout(const std::pmr::vector<types::complex_logical_type>& left_types,
+                             const std::pmr::vector<types::complex_logical_type>& right_types,
+                             bool swapped,
+                             std::pmr::vector<types::complex_logical_type>& res_types,
+                             std::vector<size_t>& indices_left,
+                             std::vector<size_t>& indices_right);
+
     // Streams join output into a chunks_vector_t where every chunk is
     // ≤ DEFAULT_VECTOR_CAPACITY (1024) rows.
     //

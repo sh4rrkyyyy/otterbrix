@@ -59,10 +59,17 @@ namespace components::operators::join_detail {
                              std::pmr::vector<types::complex_logical_type>& res_types,
                              std::vector<size_t>& indices_left,
                              std::vector<size_t>& indices_right) {
-        auto left_types = left_front.types();   // probe types
-        auto right_types = right_front.types(); // build types
-        const size_t left_col_count = left_front.column_count();
-        const size_t right_col_count = right_front.column_count();
+        compute_join_layout(left_front.types(), right_front.types(), swapped, res_types, indices_left, indices_right);
+    }
+
+    void compute_join_layout(const std::pmr::vector<types::complex_logical_type>& left_types,
+                             const std::pmr::vector<types::complex_logical_type>& right_types,
+                             bool swapped,
+                             std::pmr::vector<types::complex_logical_type>& res_types,
+                             std::vector<size_t>& indices_left,
+                             std::vector<size_t>& indices_right) {
+        const size_t left_col_count = left_types.size();
+        const size_t right_col_count = right_types.size();
 
         indices_left.clear();
         indices_right.clear();

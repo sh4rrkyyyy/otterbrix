@@ -316,7 +316,7 @@ namespace components::operators {
         }
     }
 
-    core::error_t
+    actor_zeta::unique_future<core::error_t>
     operator_hash_join_t::push(pipeline::context_t* ctx, vector::data_chunk_t&& input, chunks_vector_t& out) {
         OTB_ZONE_N("op::hash_join::push");
         // Degenerate build side → emit nothing. This covers a truly absent right_
@@ -341,7 +341,7 @@ namespace components::operators {
                     note_emitted();
                 }
             }
-            return core::error_t::no_error();
+            return actor_zeta::make_ready_future(resource(), core::error_t::no_error());
         }
 
         if (!layout_ready_ && (join_type_ == type::semi || join_type_ == type::anti)) {
@@ -365,15 +365,15 @@ namespace components::operators {
             if ((join_type_ == type::inner || join_type_ == type::left || join_type_ == type::semi ||
                  join_type_ == type::anti) &&
                 input.size() == 0) {
-                return core::error_t::no_error();
+                return actor_zeta::make_ready_future(resource(), core::error_t::no_error());
             }
             if (auto error = build_index_(ctx); error.contains_error()) {
-                return error;
+                return actor_zeta::make_ready_future(resource(), std::move(error));
             }
             index_built_ = true;
         }
 
-        return probe_batch_(ctx, input, out);
+        return actor_zeta::make_ready_future(resource(), probe_batch_(ctx, input, out));
     }
 
     core::error_t operator_hash_join_t::finalize(pipeline::context_t* ctx, chunks_vector_t& out) {

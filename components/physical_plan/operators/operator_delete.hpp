@@ -53,7 +53,7 @@ namespace components::operators {
         // the WAL-first commit in await_async_and_resume, driven directly by needs_async_finalize.
         [[nodiscard]] bool needs_async_finalize() const noexcept override { return true; }
 
-        [[nodiscard]] core::error_t
+        [[nodiscard]] actor_zeta::unique_future<core::error_t>
         push(pipeline::context_t* ctx, vector::data_chunk_t&& input, chunks_vector_t& out) override;
 
         // storage_delete_rows + WAL physical_delete + index::delete_rows, then mark_executed.

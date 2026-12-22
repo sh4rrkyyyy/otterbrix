@@ -208,7 +208,8 @@ namespace components::operators {
         }
     }
 
-    core::error_t operator_join_t::push(pipeline::context_t* ctx, vector::data_chunk_t&& input, chunks_vector_t& out) {
+    actor_zeta::unique_future<core::error_t>
+    operator_join_t::push(pipeline::context_t* ctx, vector::data_chunk_t&& input, chunks_vector_t& out) {
         OTB_ZONE_N("op::join::push");
         // The build (right) side is materialized by a separate sub-plan before the
         // first push and always holds at least one (possibly empty) chunk. A truly
@@ -216,18 +217,18 @@ namespace components::operators {
         // preserve, no layout to pad against).
         if (!right_ || !right_->output()) {
             layout_built_ = true;
-            return core::error_t::no_error();
+            return actor_zeta::make_ready_future(resource(), core::error_t::no_error());
         }
         if (!layout_built_) {
             if (auto error = build_layout_(ctx, input); error.contains_error()) {
-                return error;
+                return actor_zeta::make_ready_future(resource(), std::move(error));
             }
         }
         probe_batch_(ctx, input, out);
         if (has_error()) {
-            return get_error();
+            return actor_zeta::make_ready_future(resource(), core::error_t{get_error()});
         }
-        return core::error_t::no_error();
+        return actor_zeta::make_ready_future(resource(), core::error_t::no_error());
     }
 
     core::error_t operator_join_t::finalize(pipeline::context_t*, chunks_vector_t& out) {

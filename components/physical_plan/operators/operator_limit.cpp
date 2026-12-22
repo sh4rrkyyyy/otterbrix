@@ -23,7 +23,7 @@ namespace components::operators {
         co_return core::error_t::no_error();
     }
 
-    core::error_t
+    actor_zeta::unique_future<core::error_t>
     operator_limit_t::push(pipeline::context_t* /*ctx*/, vector::data_chunk_t&& input, chunks_vector_t& out) {
         OTB_ZONE_N("op::limit::push");
         assert(opened_ && "the executor opens an operator_limit_t before pushing into it");
@@ -33,7 +33,7 @@ namespace components::operators {
         }
         const uint64_t batch = input.size();
         if (batch == 0) {
-            return core::error_t::no_error();
+            return actor_zeta::make_ready_future(resource(), core::error_t::no_error());
         }
 
         // This batch occupies stream positions [chunk_start, chunk_end); intersect with
@@ -59,7 +59,7 @@ namespace components::operators {
             }
             note_emitted();
         }
-        return core::error_t::no_error();
+        return actor_zeta::make_ready_future(resource(), core::error_t::no_error());
     }
 
     core::error_t operator_limit_t::finalize(pipeline::context_t* /*ctx*/, chunks_vector_t& out) {

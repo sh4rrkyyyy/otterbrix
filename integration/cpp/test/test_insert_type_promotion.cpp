@@ -514,6 +514,6 @@ TEST_CASE("integration::cpp::test_insert_type_promotion::insert_binding") {
         chunk.set_cardinality(1);
         chunk.data[0].set_value(0, 2.5);
         operators::chunks_vector_t out(resource);
-        CHECK(insert.push(nullptr, std::move(chunk), out).contains_error());
+        CHECK(insert.push(nullptr, std::move(chunk), out).take_ready().contains_error());
     }
 }

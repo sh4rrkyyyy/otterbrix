@@ -16,7 +16,7 @@ namespace services::planner::impl {
     plan_result_t create_plan_delete(const context_storage_t& context,
                                      const components::compute::function_registry_t& function_registry,
                                      const components::logical_plan::node_ptr& node,
-                                     const components::logical_plan::storage_parameters* params) {
+                                     components::logical_plan::storage_parameters* params) {
         const auto* node_delete = static_cast<const components::logical_plan::node_delete_t*>(node.get());
 
         // Catalog-delete leaf (DDL pg_catalog row scrub): lower straight to

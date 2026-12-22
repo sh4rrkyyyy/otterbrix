@@ -271,16 +271,17 @@ namespace components::operators {
         return core::error_t::no_error();
     }
 
-    core::error_t
+    actor_zeta::unique_future<core::error_t>
     operator_delete::push(pipeline::context_t* ctx, vector::data_chunk_t&& input, chunks_vector_t& /*out*/) {
         OTB_ZONE_N("op::delete::push");
 #ifdef DEV_MODE
         g_delete_scanned_columns.fetch_add(input.column_count(), std::memory_order_relaxed);
 #endif
         if (right_ && right_->output()) {
-            return consume_join_batch_(ctx, input, right_->output()->chunks());
+            return actor_zeta::make_ready_future(resource(),
+                                                 consume_join_batch_(ctx, input, right_->output()->chunks()));
         }
-        return consume_batch_(ctx, input);
+        return actor_zeta::make_ready_future(resource(), consume_batch_(ctx, input));
     }
 
     std::pmr::string operator_delete::explain_label_impl() const {

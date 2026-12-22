@@ -29,8 +29,9 @@ namespace components::operators {
         [[nodiscard]] bool needs_async_finalize() const noexcept override { return true; }
 
         // The child DML sink drains the pumped stream, so push() never sees rows.
-        [[nodiscard]] core::error_t push(pipeline::context_t*, vector::data_chunk_t&&, chunks_vector_t&) override {
-            return core::error_t::no_error();
+        [[nodiscard]] actor_zeta::unique_future<core::error_t>
+        push(pipeline::context_t*, vector::data_chunk_t&&, chunks_vector_t&) override {
+            return actor_zeta::make_ready_future(resource(), core::error_t::no_error());
         }
         [[nodiscard]] core::error_t finalize(pipeline::context_t*, chunks_vector_t&) override {
             return core::error_t::no_error();

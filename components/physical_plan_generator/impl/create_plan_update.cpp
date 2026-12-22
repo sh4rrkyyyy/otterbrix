@@ -14,7 +14,7 @@ namespace services::planner::impl {
     plan_result_t create_plan_update(const context_storage_t& context,
                                      const components::compute::function_registry_t& function_registry,
                                      const components::logical_plan::node_ptr& node,
-                                     const components::logical_plan::storage_parameters* params) {
+                                     components::logical_plan::storage_parameters* params) {
         const auto* node_update = static_cast<const components::logical_plan::node_update_t*>(node.get());
         auto returning = build_returning_columns(context.resource, node_update->returning());
 

@@ -74,6 +74,7 @@ TEST_CASE("services::disk::fk_hash_semijoin::a_key_of_another_type_is_refused") 
 
     std::pmr::vector<std::uint64_t> kidx{&resource};
     kidx.push_back(0);
-    auto res_r = services::disk::fk_hash_semijoin(&resource, adapter, kidx, keys, transaction_data::committed());
+    auto res_r =
+        services::disk::fk_hash_semijoin(&resource, adapter, kidx, keys, transaction_data::committed()).take_ready();
     REQUIRE(res_r.has_error());
 }

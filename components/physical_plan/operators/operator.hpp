@@ -101,7 +101,8 @@ namespace components::operators {
         batch,
         // FETCH / MOVE and CLOSE of a portal: see operator_portal.hpp.
         portal_fetch,
-        portal_close
+        portal_close,
+        vector_index_scan
     };
 
     enum class operator_state
@@ -179,8 +180,7 @@ namespace components::operators {
         // A live, un-released cursor permanently gates compact(); idempotent.
         [[nodiscard]] virtual actor_zeta::unique_future<void> release_cursor(pipeline::context_t* ctx);
 
-        // Synchronous: the executor owns the cross-actor await drive, operators never self-send.
-        [[nodiscard]] virtual core::error_t
+        [[nodiscard]] virtual actor_zeta::unique_future<core::error_t>
         push(pipeline::context_t* ctx, vector::data_chunk_t&& input, chunks_vector_t& out);
 
         [[nodiscard]] virtual core::error_t finalize(pipeline::context_t* ctx, chunks_vector_t& out);

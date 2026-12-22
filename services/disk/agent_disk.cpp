@@ -1068,31 +1068,34 @@ namespace services::disk {
     }
 
     template<typename PerBatch>
-    static core::error_t for_each_storage_batch(components::storage::storage_t& storage,
-                                                components::storage::scan_position_t& scan_position,
-                                                const components::table::table_filter_t* filter,
-                                                const std::vector<std::size_t>* projected,
-                                                const components::table::transaction_data& txn,
-                                                std::pmr::memory_resource* resource,
-                                                PerBatch&& fn) {
-        OTB_ZONE_N("agent_disk::for_each_storage_batch");
+    static actor_zeta::unique_future<core::error_t>
+    for_each_storage_batch(components::storage::storage_t& storage,
+                           components::storage::scan_position_t& scan_position,
+                           const components::table::table_filter_t* filter,
+                           const std::vector<std::size_t>* projected,
+                           const components::table::transaction_data& txn,
+                           std::pmr::memory_resource* resource,
+                           PerBatch fn) {
         auto read_types = storage.read_types(projected, txn);
         scan_position.next_row = 0;
         scan_position.max_row = static_cast<int64_t>(storage.total_rows());
         while (!scan_position.drained && scan_position.next_row < scan_position.max_row) {
             components::vector::data_chunk_t batch{resource, read_types, components::vector::DEFAULT_VECTOR_CAPACITY};
-            auto fetch_r = storage.fetch_next_batch(batch, scan_position, filter, projected, txn);
-            if (fetch_r.has_error()) {
-                return fetch_r.error();
+            {
+                OTB_ZONE_N("agent_disk::for_each_storage_batch");
+                auto fetch_r = storage.fetch_next_batch(batch, scan_position, filter, projected, txn);
+                if (fetch_r.has_error()) {
+                    co_return fetch_r.error();
+                }
             }
             if (batch.size() == 0) {
                 break;
             }
-            if (auto err = fn(batch); err.contains_error()) {
-                return err;
+            if (auto err = co_await fn(batch); err.contains_error()) {
+                co_return err;
             }
         }
-        return core::error_t::no_error();
+        co_return core::error_t::no_error();
     }
 
     namespace {
@@ -1425,15 +1428,15 @@ namespace services::disk {
         if (!nothing) {
             components::storage::scan_position_t position{};
             components::operators::chunks_vector_t sink{resource()};
-            if (auto err = for_each_storage_batch(*entry.storage,
-                                                  position,
-                                                  filter.get(),
-                                                  projected_ptr,
-                                                  ctx.txn,
-                                                  resource(),
-                                                  [&](components::vector::data_chunk_t& batch) {
-                                                      return grouping->push(&pipeline, std::move(batch), sink);
-                                                  });
+            if (auto err = co_await for_each_storage_batch(*entry.storage,
+                                                           position,
+                                                           filter.get(),
+                                                           projected_ptr,
+                                                           ctx.txn,
+                                                           resource(),
+                                                           [&](components::vector::data_chunk_t& batch) {
+                                                               return grouping->push(&pipeline, std::move(batch), sink);
+                                                           });
                 err.contains_error()) {
                 co_return err;
             }
@@ -1531,13 +1534,12 @@ namespace services::disk {
 
     // result[i] = row_ids matching key-tuple i; one streamed pass costs O(table_rows + nkeys), not
     // O(nkeys * table_rows). The keys come in the stored columns' types: the caller casts them.
-    core::result_wrapper_t<std::pmr::vector<std::pmr::vector<std::int64_t>>>
+    actor_zeta::unique_future<core::result_wrapper_t<std::pmr::vector<std::pmr::vector<std::int64_t>>>>
     fk_hash_semijoin(std::pmr::memory_resource* resource,
                      components::storage::storage_t& storage,
                      const std::pmr::vector<std::uint64_t>& key_col_indices,
                      components::vector::data_chunk_t& keys,
                      components::table::transaction_data txn) {
-        OTB_ZONE_N("agent_disk::fk_hash_semijoin");
         const std::uint64_t nkeys = keys.size();
         std::pmr::vector<std::pmr::vector<std::int64_t>> result{resource};
         result.reserve(nkeys);
@@ -1545,15 +1547,15 @@ namespace services::disk {
             result.emplace_back();
         }
         if (nkeys == 0) {
-            return result;
+            co_return std::move(result);
         }
         // Unevaluable must refuse, not answer all-miss — empty buckets affirm "no children" to CASCADE/RESTRICT.
         if (key_col_indices.empty()) {
-            return core::error_t{core::error_code_t::internal_error,
-                                 std::pmr::string{"fk semi-join: no key columns given", resource}};
+            co_return core::error_t{core::error_code_t::internal_error,
+                                    std::pmr::string{"fk semi-join: no key columns given", resource}};
         }
         if (keys.column_count() != key_col_indices.size()) {
-            return core::error_t{
+            co_return core::error_t{
                 core::error_code_t::internal_error,
                 std::pmr::string{"fk semi-join: key chunk arity does not match key columns", resource}};
         }
@@ -1561,7 +1563,7 @@ namespace services::disk {
         const auto visible_types = storage.types(txn);
         for (std::size_t j = 0; j < key_col_indices.size(); ++j) {
             if (keys.data[j].type() != visible_types[key_col_indices[j]]) {
-                return core::error_t{
+                co_return core::error_t{
                     core::error_code_t::internal_error,
                     std::pmr::string{"fk semi-join: a key column's type differs from the stored column's", resource}};
             }
@@ -1594,14 +1596,15 @@ namespace services::disk {
 
         std::vector<std::size_t> projected_cols(key_col_indices.begin(), key_col_indices.end());
         components::storage::scan_position_t pos{};
-        auto scan_error = for_each_storage_batch(
+        auto scan_error = co_await for_each_storage_batch(
             storage,
             pos,
             /*filter=*/nullptr,
             &projected_cols,
             txn,
             resource,
-            [&](components::vector::data_chunk_t& batch) -> core::error_t {
+            [&](components::vector::data_chunk_t& batch) {
+                OTB_ZONE_N("agent_disk::fk_hash_semijoin");
                 const uint64_t rows = batch.size();
                 for (auto& col : batch.data) {
                     if (col.get_vector_type() != components::vector::vector_type::FLAT) {
@@ -1640,12 +1643,12 @@ namespace services::disk {
                         }
                     }
                 }
-                return core::error_t::no_error();
+                return actor_zeta::make_ready_future(resource, core::error_t::no_error());
             });
         if (scan_error.contains_error()) {
-            return scan_error;
+            co_return scan_error;
         }
-        return result;
+        co_return std::move(result);
     }
 
     // Must error, not return empty, or a misrouted/corrupt read looks like "Database does not exist".
@@ -1777,7 +1780,7 @@ namespace services::disk {
         }
 
         // fk_hash_semijoin is a free function so tests can drive it via a counting storage; sole caller (R6).
-        co_return fk_hash_semijoin(resource(), *entry->storage, key_col_indices, keys, txn);
+        co_return co_await fk_hash_semijoin(resource(), *entry->storage, key_col_indices, keys, txn);
     }
 
     agent_disk_t::unique_future<core::result_wrapper_t<std::pmr::vector<components::vector::data_chunk_t>>>

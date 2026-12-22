@@ -16,6 +16,8 @@ namespace components::operators {
                     return "Seq Scan";
                 case operator_type::index_scan:
                     return "Index Scan";
+                case operator_type::vector_index_scan:
+                    return "Vector Index Scan";
                 case operator_type::hash_join:
                     return "Hash Join";
                 case operator_type::join:
@@ -201,10 +203,12 @@ namespace components::operators {
         co_return;
     }
 
-    core::error_t
+    actor_zeta::unique_future<core::error_t>
     operator_t::push(pipeline::context_t* /*ctx*/, vector::data_chunk_t&& /*input*/, chunks_vector_t& /*out*/) {
-        return core::error_t(core::error_code_t::internal_error,
-                             std::pmr::string{"operator is not a streaming/sink pipeline operator", resource_});
+        return actor_zeta::make_ready_future(
+            resource(),
+            core::error_t(core::error_code_t::internal_error,
+                          std::pmr::string{"operator is not a streaming/sink pipeline operator", resource_}));
     }
 
     core::error_t operator_t::finalize(pipeline::context_t* /*ctx*/, chunks_vector_t& /*out*/) {

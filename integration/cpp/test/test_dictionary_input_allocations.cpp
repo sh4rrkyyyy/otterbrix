@@ -48,7 +48,7 @@ namespace {
         auto chunk = make_dictionary_chunk(&arena, rows);
         operators::chunks_vector_t out{&arena};
         arena.reset();
-        REQUIRE_FALSE(op.push(&ctx, std::move(chunk), out).contains_error());
+        REQUIRE_FALSE(op.push(&ctx, std::move(chunk), out).take_ready().contains_error());
         REQUIRE(out.size() == 1);
         REQUIRE(out.front().size() == rows);
         return {arena.allocations(), arena.allocated_bytes()};

@@ -92,7 +92,7 @@ namespace components::operators {
         co_return core::error_t::no_error();
     }
 
-    core::error_t
+    actor_zeta::unique_future<core::error_t>
     operator_insert::push(pipeline::context_t* ctx, vector::data_chunk_t&& input, chunks_vector_t& /*out*/) {
         OTB_ZONE_N("op::insert::push");
         // Streaming DML sink: folds batches into a bounded accumulator; out stays empty.
@@ -106,13 +106,15 @@ namespace components::operators {
                 const auto& binding = column_bindings_[i];
                 // The cast reads the bits of the type it was resolved from; another type would be reinterpreted.
                 if (input.data[i].type() != binding.source_type) {
-                    return core::error_t(
-                        core::error_code_t::internal_error,
-                        std::pmr::string{"INSERT: column '" + std::string(binding.target_name) + "' arrives as " +
-                                             catalog::describe_type(input.data[i].type()) + ", not as the " +
-                                             catalog::describe_type(binding.source_type) +
-                                             " its assignment was resolved for",
-                                         resource_});
+                    return actor_zeta::make_ready_future(
+                        resource(),
+                        core::error_t(
+                            core::error_code_t::internal_error,
+                            std::pmr::string{"INSERT: column '" + std::string(binding.target_name) + "' arrives as " +
+                                                 catalog::describe_type(input.data[i].type()) + ", not as the " +
+                                                 catalog::describe_type(binding.source_type) +
+                                                 " its assignment was resolved for",
+                                             resource_}));
                 }
                 if (!binding.cast) {
                     input.data[i].set_type_alias(std::string(binding.target_name));
@@ -124,7 +126,7 @@ namespace components::operators {
                 auto error =
                     binding.cast(casts::cast_kind::cast, input.data[i], &casted, ctx->execution_context, input.size());
                 if (error.contains_error()) {
-                    return error;
+                    return actor_zeta::make_ready_future(resource(), std::move(error));
                 }
                 input.data[i] = std::move(casted);
             }
@@ -160,7 +162,7 @@ namespace components::operators {
             }
             output_->append_chunk(std::move(input));
         }
-        return core::error_t::no_error();
+        return actor_zeta::make_ready_future(resource(), core::error_t::no_error());
     }
 
     actor_zeta::unique_future<void> operator_insert::await_async_and_resume(pipeline::context_t* ctx) {

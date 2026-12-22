@@ -58,7 +58,7 @@ namespace services::planner::impl {
                                         const components::compute::function_registry_t& function_registry,
                                         const components::logical_plan::node_ptr& node,
                                         components::logical_plan::limit_t limit,
-                                        const components::logical_plan::storage_parameters* params) {
+                                        components::logical_plan::storage_parameters* params) {
         for (const components::logical_plan::node_ptr& child : node->children()) {
             if (child->type() == node_type::limit_t) {
                 const auto* limit_node = static_cast<const components::logical_plan::node_limit_t*>(child.get());

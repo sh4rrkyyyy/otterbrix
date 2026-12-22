@@ -70,7 +70,7 @@ namespace {
         operators::chunks_vector_t out{&arena};
 
         arena.reset(); // the chunk and the operator are built; measure only the filtering
-        REQUIRE_FALSE(op.push(&ctx, std::move(chunk), out).contains_error());
+        REQUIRE_FALSE(op.push(&ctx, std::move(chunk), out).take_ready().contains_error());
         const std::size_t taken = arena.allocations();
         REQUIRE(out.size() == 1);
         REQUIRE(out.front().size() == rows);

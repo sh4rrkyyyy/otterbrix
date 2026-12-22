@@ -178,7 +178,8 @@ TEST_CASE("services::disk::fk_hash_semijoin::multi_key_single_pass") {
     }
 
     auto kidx = key_indices(&resource, {0});
-    auto res_r = services::disk::fk_hash_semijoin(&resource, counter, kidx, keys, transaction_data::committed());
+    auto res_r =
+        services::disk::fk_hash_semijoin(&resource, counter, kidx, keys, transaction_data::committed()).take_ready();
     REQUIRE_FALSE(res_r.has_error());
     auto& res = res_r.value();
 
@@ -223,7 +224,8 @@ TEST_CASE("services::disk::fk_hash_semijoin::null_key_matches_nothing") {
     keys.set_value(0, 1, static_cast<int64_t>(30));
 
     auto kidx = key_indices(&resource, {0});
-    auto res_r = services::disk::fk_hash_semijoin(&resource, counter, kidx, keys, transaction_data::committed());
+    auto res_r =
+        services::disk::fk_hash_semijoin(&resource, counter, kidx, keys, transaction_data::committed()).take_ready();
     REQUIRE_FALSE(res_r.has_error());
     auto& res = res_r.value();
 
@@ -272,7 +274,8 @@ TEST_CASE("services::disk::fk_hash_semijoin::composite_key") {
     }
 
     auto kidx = key_indices(&resource, {0, 1});
-    auto res_r = services::disk::fk_hash_semijoin(&resource, counter, kidx, keys, transaction_data::committed());
+    auto res_r =
+        services::disk::fk_hash_semijoin(&resource, counter, kidx, keys, transaction_data::committed()).take_ready();
     REQUIRE_FALSE(res_r.has_error());
     auto& res = res_r.value();
 

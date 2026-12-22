@@ -71,7 +71,7 @@ namespace components::operators {
 
     void operator_select_t::add_column(projected_column_t&& col) { columns_.push_back(std::move(col)); }
 
-    core::error_t
+    actor_zeta::unique_future<core::error_t>
     operator_select_t::push(pipeline::context_t* ctx, vector::data_chunk_t&& input, chunks_vector_t& out) {
         OTB_ZONE_N("op::select::push");
         // Streaming projection: apply the per-chunk transform to the single
@@ -82,10 +82,10 @@ namespace components::operators {
         auto result =
             evaluate_projection(resource_, columns_, &input, ctx->parameters, ctx->execution_context, &graph_);
         if (result.has_error()) {
-            return result.error();
+            return actor_zeta::make_ready_future(resource(), core::error_t{result.error()});
         }
         out.emplace_back(std::move(result.value()));
-        return core::error_t::no_error();
+        return actor_zeta::make_ready_future(resource(), core::error_t::no_error());
     }
 
     core::result_wrapper_t<vector::data_chunk_t>

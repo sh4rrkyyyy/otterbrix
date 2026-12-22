@@ -17,6 +17,7 @@ namespace components::logical_plan {
         explicit parameter_node_t(std::pmr::memory_resource* resource)
             : values_(resource) {}
 
+        auto parameters() -> storage_parameters& { return values_; }
         auto parameters() const -> const storage_parameters& { return values_; }
 
         [[nodiscard]] core::parameter_id_t add_parameter(vector::vector_t&& value, parameter_kind kind) {

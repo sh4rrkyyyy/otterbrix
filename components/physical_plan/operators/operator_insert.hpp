@@ -49,7 +49,7 @@ namespace components::operators {
 
         [[nodiscard]] bool needs_async_finalize() const noexcept override { return true; }
 
-        [[nodiscard]] core::error_t
+        [[nodiscard]] actor_zeta::unique_future<core::error_t>
         push(pipeline::context_t* ctx, vector::data_chunk_t&& input, chunks_vector_t& out) override;
 
         // storage_append writes its WAL entry atomically inside the disk agent, unlike DELETE's

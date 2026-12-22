@@ -9,7 +9,7 @@ namespace services::planner::impl {
     plan_result_t create_plan_recursive_cte(const context_storage_t& context,
                                             const components::compute::function_registry_t& function_registry,
                                             const components::logical_plan::node_ptr& node,
-                                            const components::logical_plan::storage_parameters* params) {
+                                            components::logical_plan::storage_parameters* params) {
         const auto* cte_node = static_cast<const components::logical_plan::node_recursive_cte_t*>(node.get());
 
         // cte_node->all() carries UNION ALL (true) vs UNION/DISTINCT (false), set by the transformer

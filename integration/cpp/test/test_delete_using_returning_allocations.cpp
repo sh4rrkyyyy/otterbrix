@@ -91,7 +91,7 @@ namespace {
         operators::chunks_vector_t out{&arena};
 
         arena.reset();
-        REQUIRE_FALSE(op.push(&ctx, std::move(left), out).contains_error());
+        REQUIRE_FALSE(op.push(&ctx, std::move(left), out).take_ready().contains_error());
         return {arena.allocations(), arena.allocated_bytes()};
     }
 } // namespace
@@ -194,7 +194,7 @@ namespace {
         const auto before = arena.live();
         for (uint64_t push = 0; push < pushes; ++push) {
             auto left = make_chunk(&arena, kWide, width);
-            REQUIRE_FALSE(op.push(&ctx, std::move(left), out).contains_error());
+            REQUIRE_FALSE(op.push(&ctx, std::move(left), out).take_ready().contains_error());
         }
         return arena.live() - before;
     }
@@ -242,7 +242,7 @@ namespace {
         const auto before = arena.live();
         for (uint64_t push = 0; push < kPushes; ++push) {
             auto batch = make_chunk(&arena, rows, 64, capacity);
-            REQUIRE_FALSE(op->push(&ctx, std::move(batch), out).contains_error());
+            REQUIRE_FALSE(op->push(&ctx, std::move(batch), out).take_ready().contains_error());
         }
         return arena.live() - before;
     }
@@ -271,7 +271,7 @@ namespace {
                 batch.row_ids.data<int64_t>()[row] = static_cast<int64_t>(row);
             }
             batch.set_cardinality(3);
-            REQUIRE_FALSE(op->push(&ctx, std::move(batch), out).contains_error());
+            REQUIRE_FALSE(op->push(&ctx, std::move(batch), out).take_ready().contains_error());
         }
         return arena.live() - before;
     }

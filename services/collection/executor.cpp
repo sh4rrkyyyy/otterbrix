@@ -244,15 +244,16 @@ namespace services::collection::executor {
             return true;
         }
 
-        void collect_inner_hash_join_oids(const components::logical_plan::node_ptr& node,
+        void collect_inner_join_oids(const components::logical_plan::node_ptr& node,
                                           std::pmr::set<components::catalog::oid_t>& out) {
             if (!node) {
                 return;
             }
             if (node->type() == components::logical_plan::node_type::join_t) {
                 const auto* join = static_cast<const components::logical_plan::node_join_t*>(node.get());
+                using join_algo = components::logical_plan::node_join_t::join_algo;
                 if (join->type() == components::logical_plan::join_type::inner &&
-                    join->algo() == components::logical_plan::node_join_t::join_algo::hash &&
+                    (join->algo() == join_algo::hash || join->algo() == join_algo::range) &&
                     !node->children().empty()) {
                     const auto left_oid = components::logical_plan::effective_table_oid(node->children().front());
                     const auto right_oid = components::logical_plan::effective_table_oid(node->children().back());
@@ -265,7 +266,7 @@ namespace services::collection::executor {
                 }
             }
             for (const auto& child : node->children()) {
-                collect_inner_hash_join_oids(child, out);
+                collect_inner_join_oids(child, out);
             }
         }
     } // namespace
@@ -768,8 +769,15 @@ namespace services::collection::executor {
             const components::table::storage_address_t* address{nullptr};
         };
 
+        // TODO: Allow storage pushdown on the probe side once the indexed side is known.
+        bool is_range_join(const components::logical_plan::node_t& node) noexcept {
+            using components::logical_plan::node_join_t;
+            return node.type() == node_type::join_t &&
+                   static_cast<const node_join_t&>(node).algo() == node_join_t::join_algo::range;
+        }
+
         block_reach_t reach_of(const components::logical_plan::node_t& node) {
-            if (!components::logical_plan::may_be_in_a_block(node.type())) {
+            if (is_range_join(node) || !components::logical_plan::may_be_in_a_block(node.type())) {
                 return {false, nullptr};
             }
             // A WHERE an index answers is read through the index, never offered.
@@ -810,7 +818,7 @@ namespace services::collection::executor {
 
         // The largest sub-trees of one backend's tables, top-down.
         void collect_remote_blocks(node_ptr& slot, std::pmr::vector<block_candidate_t>& candidates) {
-            if (!slot) {
+            if (!slot || is_range_join(*slot)) {
                 return;
             }
             if (is_relation(slot->type())) {
@@ -4177,9 +4185,9 @@ namespace services::collection::executor {
             co_return execute_result_t{make_cursor(resource(), std::move(offered))};
         }
 
-        std::pmr::set<components::catalog::oid_t> inner_hash_join_oids{resource()};
-        collect_inner_hash_join_oids(plan.sub_queries.back(), inner_hash_join_oids);
-        for (auto oid : inner_hash_join_oids) {
+        std::pmr::set<components::catalog::oid_t> inner_join_oids{resource()};
+        collect_inner_join_oids(plan.sub_queries.back(), inner_join_oids);
+        for (auto oid : inner_join_oids) {
             auto address = services::planner::storage_address_of(context_storage, oid);
             if (address.has_error()) {
                 release_takes_(statement_ctx, held);
@@ -4803,18 +4811,23 @@ namespace services::collection::executor {
         uint64_t have = count_rows(out);
 
         // A batch from chain[from - 1] through the operators above it; what comes out is the run's.
-        auto push_from = [&](std::size_t from, components::vector::data_chunk_t&& batch) -> core::error_t {
-            // Synchronous: the zone closes when the lambda returns, before the caller's next co_await.
-            OTB_ZONE_N("executor::pump_pipeline_/push");
-            ops::chunks_vector_t stage{resource()};
+        auto push_from = [&](std::pmr::memory_resource* res,
+                             std::size_t from,
+                             components::vector::data_chunk_t&& batch) -> unique_future<core::error_t> {
+            ops::chunks_vector_t stage{res};
             stage.push_back(std::move(batch));
             for (std::size_t i = from; i < chain.size(); ++i) {
-                ops::chunks_vector_t produced{resource()};
+                ops::chunks_vector_t produced{res};
                 const analyze_scope scope{analyze};
                 for (auto& in : stage) {
-                    auto err = chain[i]->push(ctx, std::move(in), produced);
+                    auto pending = [&] {
+                        // Synchronous: the zone closes when the lambda returns, before the caller's next co_await.
+                        OTB_ZONE_N("executor::pump_pipeline_/push");
+                        return chain[i]->push(ctx, std::move(in), produced);
+                    }();
+                    auto err = co_await std::move(pending);
                     if (err.contains_error()) {
-                        return err;
+                        co_return err;
                     }
                 }
                 if (analyze) {
@@ -4826,7 +4839,7 @@ namespace services::collection::executor {
                 have += c.size();
                 out.push_back(std::move(c));
             }
-            return core::error_t::no_error();
+            co_return core::error_t::no_error();
         };
 
         while (run.phase != phase_t::done && have < want) {
@@ -4895,7 +4908,8 @@ namespace services::collection::executor {
                         if (analyze) {
                             source->record_analyze(batch.size(), scope.elapsed());
                         }
-                        if (auto err = push_from(run.op_start, std::move(batch)); err.contains_error()) {
+                        if (auto err = co_await push_from(resource(), run.op_start, std::move(batch));
+                            err.contains_error()) {
                             co_await release_source_cursor(resource());
                             co_return err;
                         }
@@ -4913,7 +4927,9 @@ namespace services::collection::executor {
                         break;
                     }
                     const auto& chunk = input->output()->chunks()[run.next_input++];
-                    if (auto err = push_from(run.op_start, chunk.partial_copy(resource(), 0, chunk.size()));
+                    if (auto err = co_await push_from(resource(),
+                                                      run.op_start,
+                                                      chunk.partial_copy(resource(), 0, chunk.size()));
                         err.contains_error()) {
                         co_return err;
                     }
@@ -4938,7 +4954,7 @@ namespace services::collection::executor {
                         chain[i]->record_analyze(count_rows(fin), scope.elapsed());
                     }
                     for (auto& c : fin) {
-                        if (auto err = push_from(i + 1, std::move(c)); err.contains_error()) {
+                        if (auto err = co_await push_from(resource(), i + 1, std::move(c)); err.contains_error()) {
                             co_return err;
                         }
                     }
@@ -4974,7 +4990,6 @@ namespace services::collection::executor {
     executor_t::maybe_mid_flush(std::pmr::vector<components::operators::operator_t*>& chain,
                                 std::size_t dml_idx,
                                 components::pipeline::context_t* ctx) {
-        // co_await must live outside the synchronous pump_one lambda.
         const uint64_t threshold =
             dml_idx < chain.size() ? chain[dml_idx]->flush_row_threshold(dml_flush_row_threshold_) : 0;
         if (threshold != 0 && chain[dml_idx]->buffered_rows() >= threshold) {

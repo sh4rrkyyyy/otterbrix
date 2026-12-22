@@ -10,7 +10,7 @@ namespace components::operators {
         : read_only_operator_t(resource, log, operator_type::having)
         , expression_(expression) {}
 
-    core::error_t
+    actor_zeta::unique_future<core::error_t>
     operator_having_t::push(pipeline::context_t* ctx, vector::data_chunk_t&& input, chunks_vector_t& out) {
         OTB_ZONE_N("op::having::push");
         // Build + cache the predicate on the first batch. The group-output schema is stable across
@@ -27,7 +27,7 @@ namespace components::operators {
                 auto graph =
                     expressions::build_condition_graph(resource_, ctx->parameters, expression_.get(), stream_types_);
                 if (graph.has_error()) {
-                    return graph.error();
+                    return actor_zeta::make_ready_future(resource(), core::error_t{graph.error()});
                 }
                 graph_ = std::move(graph.value());
             }
@@ -35,11 +35,11 @@ namespace components::operators {
         }
 
         if (input.size() == 0) {
-            return core::error_t::no_error();
+            return actor_zeta::make_ready_future(resource(), core::error_t::no_error());
         }
 
         if (condition_ == expressions::condition_kind::never) {
-            return core::error_t::no_error();
+            return actor_zeta::make_ready_future(resource(), core::error_t::no_error());
         }
 
         // Compute the condition over the whole batch: the graph is a pure N->N computation and
@@ -48,7 +48,7 @@ namespace components::operators {
         if (graph_) {
             auto computed = expressions::run_graph(graph_.get(), ctx->parameters, input, ctx->execution_context);
             if (computed.has_error()) {
-                return computed.error();
+                return actor_zeta::make_ready_future(resource(), core::error_t{computed.error()});
             }
             produced = std::move(computed.value());
         }
@@ -66,7 +66,9 @@ namespace components::operators {
             }
         }
         if (out_count == 0) {
-            return core::error_t::no_error(); // nothing survived — finalize() emits the columns
+            return actor_zeta::make_ready_future(
+                resource(),
+                core::error_t::no_error()); // nothing survived — finalize() emits the columns
         }
 
         // TYPED, no-box gather: data_chunk_t::copy routes each column through vector_ops::copy,
@@ -76,7 +78,7 @@ namespace components::operators {
         input.copy(out_chunk, sel, out_count);
         out.emplace_back(std::move(out_chunk));
         note_emitted();
-        return core::error_t::no_error();
+        return actor_zeta::make_ready_future(resource(), core::error_t::no_error());
     }
 
     core::error_t operator_having_t::finalize(pipeline::context_t* /*ctx*/, chunks_vector_t& out) {

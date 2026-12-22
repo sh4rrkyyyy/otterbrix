@@ -31,7 +31,8 @@ namespace components::logical_plan {
         enum class join_algo : uint8_t
         {
             nested,
-            hash
+            hash,
+            range,
         };
 
         explicit node_join_t(std::pmr::memory_resource* resource, join_type type);

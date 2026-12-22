@@ -404,6 +404,8 @@ namespace components::compute {
         core::error_t builtin_error_{core::error_t::no_error()};
     };
 
+    inline constexpr function_uid l2_distance_uid = 17;
+
     // WARNING: array size, names order, uid and signatures has to be the same as in register_default_functions()
     // TODO: could be constexpr after C++20
     // TODO: initialize DEFAULT_FUNCTIONS with register_default_functions() call
@@ -425,7 +427,7 @@ namespace components::compute {
         std::pair<std::string, function_uid>{"sqrt", 14},
         std::pair<std::string, function_uid>{"cbrt", 15},
         std::pair<std::string, function_uid>{"factorial", 16},
-        std::pair<std::string, function_uid>{"l2_distance", 17},
+        std::pair<std::string, function_uid>{"l2_distance", l2_distance_uid},
         std::pair<std::string, function_uid>{"like_match", 18},
         std::pair<std::string, function_uid>{"current_database", 19},
         std::pair<std::string, function_uid>{"current_schema", 20},

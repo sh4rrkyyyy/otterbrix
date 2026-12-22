@@ -80,7 +80,7 @@ namespace components::operators {
         // the first push. Right and full joins index it on the first push; inner and
         // left joins only on the first non-empty probe batch (index_built_).
 
-        [[nodiscard]] core::error_t
+        [[nodiscard]] actor_zeta::unique_future<core::error_t>
         push(pipeline::context_t* ctx, vector::data_chunk_t&& input, chunks_vector_t& out) override;
 
         [[nodiscard]] core::error_t finalize(pipeline::context_t* ctx, chunks_vector_t& out) override;

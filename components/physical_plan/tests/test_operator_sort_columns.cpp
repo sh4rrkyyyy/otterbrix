@@ -40,7 +40,7 @@ TEST_CASE("components::physical_plan::operator_sort::kept_computed_keys_follow_t
     sort.set_keep_computed_keys(true);
 
     operators::chunks_vector_t out{&resource};
-    REQUIRE_FALSE(sort.push(&ctx, std::move(input), out).contains_error());
+    REQUIRE_FALSE(sort.push(&ctx, std::move(input), out).take_ready().contains_error());
     REQUIRE_FALSE(sort.finalize(&ctx, out).contains_error());
     REQUIRE(out.size() == 1);
     const auto& sorted = out.front();

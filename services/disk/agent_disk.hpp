@@ -75,7 +75,7 @@ namespace services::disk {
     struct collection_storage_entry_t;
     struct dropped_storage_entry_t;
 
-    core::result_wrapper_t<std::pmr::vector<std::pmr::vector<std::int64_t>>>
+    actor_zeta::unique_future<core::result_wrapper_t<std::pmr::vector<std::pmr::vector<std::int64_t>>>>
     fk_hash_semijoin(std::pmr::memory_resource* resource,
                      components::storage::storage_t& storage,
                      const std::pmr::vector<std::uint64_t>& key_col_indices,

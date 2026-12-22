@@ -5,20 +5,46 @@
 
 #include <components/expressions/clone_expression.hpp>
 #include <components/expressions/compare_expression.hpp>
+#include <components/expressions/function_expression.hpp>
 #include <components/expressions/scalar_expression.hpp>
 #include <components/logical_plan/effective_table_oid.hpp>
+#include <components/logical_plan/node_aggregate.hpp>
 #include <components/logical_plan/node_join.hpp>
 #include <components/physical_plan/operators/operator_hash_join.hpp>
+#include <components/physical_plan/operators/operator_index_join.hpp>
 #include <components/physical_plan/operators/operator_join.hpp>
 #include <components/physical_plan/operators/operator_lateral_join.hpp>
+#include <components/physical_plan/operators/operator_match.hpp>
+#include <components/physical_plan/operators/scan/vector_index_scan.hpp>
 #include <components/physical_plan_generator/create_plan.hpp>
 #include <components/planner/optimizer/rules/conjunct_utils.hpp>
+#include <components/vector/vector_builders.hpp>
 
 #include <utility>
 
 namespace services::planner::impl {
 
     namespace {
+        namespace lp = components::logical_plan;
+        namespace ce = components::expressions;
+        namespace ops = components::operators;
+
+        const lp::node_aggregate_t* indexed_input(const context_storage_t& context,
+                                                 const lp::node_ptr& input,
+                                                 const ce::key_t& key) {
+            if (input->type() != lp::node_type::aggregate_t ||
+                !context.indexes.has_index_on(input->table_oid(), key, lp::index_type::nsg)) {
+                return nullptr;
+            }
+            const auto& scan = static_cast<const lp::node_aggregate_t&>(*input);
+            for (const auto& child : scan.children()) {
+                if (child->type() != lp::node_type::match_t) {
+                    return nullptr;
+                }
+            }
+            return &scan;
+        }
+
         // has_join marks an unbounded join sub-tree (never tie-broken); has_filter is evidence for the tie-break below.
         // A WHERE (or GROUP BY) a storage took stands as the node_remote_t its table's block reads: it filters as well.
         struct subplan_shape_t {
@@ -76,7 +102,7 @@ namespace services::planner::impl {
     plan_result_t create_plan_join(const context_storage_t& context,
                                    const components::compute::function_registry_t& function_registry,
                                    const components::logical_plan::node_ptr& node,
-                                   const components::logical_plan::storage_parameters* params) {
+                                   components::logical_plan::storage_parameters* params) {
         const auto* join_node = static_cast<const components::logical_plan::node_join_t*>(node.get());
         auto* resource = context.resource;
         auto log = context.log.clone();
@@ -187,6 +213,67 @@ namespace services::planner::impl {
             VALUE_OR_RETURN(auto hash_right, lower_input(build_child));
             hash_join->set_children(std::move(hash_left), std::move(hash_right));
             return hash_join;
+        }
+
+        if (join_node->algo() == join_algo::range && params) {
+            const auto& left = node->children().front();
+            const auto& right = node->children().back();
+            const auto& on = static_cast<const ce::compare_expression_t&>(*node->expressions().front());
+            const auto& distance = static_cast<const ce::function_expression_t&>(*ce::as_expr(on.left()));
+            const auto radius = ce::as_parameter(on.right());
+            const auto& left_key = ce::as_key(distance.args()[0]);
+            const auto& right_key = ce::as_key(distance.args()[1]);
+            const auto* left_scan = indexed_input(context, left, left_key);
+            const auto* right_scan = indexed_input(context, right, right_key);
+
+            if ((left_scan || right_scan) && params->type(radius).type() == components::types::logical_type::DOUBLE) {
+                bool swapped = !right_scan;
+                if (left_scan && right_scan) {
+                    const auto l = context.row_counts.find(left_scan->table_oid());
+                    const auto r = context.row_counts.find(right_scan->table_oid());
+                    swapped = l != context.row_counts.end() && r != context.row_counts.end() && l->second > r->second;
+                }
+
+                const auto& probe = swapped ? right : left;
+                const auto& scan = swapped ? *left_scan : *right_scan;
+                const auto& key = swapped ? left_key : right_key;
+                const size_t probe_column = swapped ? right_key.path().front() - left->output_types().size()
+                                                    : left_key.path().front();
+                const auto parameter = params->add(
+                    components::vector::make_null(resource, probe->output_types()[probe_column]),
+                    lp::parameter_kind::execution);
+                // TODO: think about default value
+                constexpr size_t search_width = 50;
+                ops::operator_ptr inner = boost::intrusive_ptr(new ops::vector_index_scan(
+                    resource,
+                    log.clone(),
+                    scan.table_oid(),
+                    key,
+                    parameter,
+                    radius,
+                    search_width,
+                    scan_columns_of(context, scan.table_oid(), scan.projected_cols())));
+                for (const auto& match : scan.children()) {
+                    for (const auto& expr : match->expressions()) {
+                        auto filter = boost::intrusive_ptr(
+                            new ops::operator_match_t(resource, log.clone(), expr, lp::row_cap_t::uncapped()));
+                        filter->set_children(std::move(inner));
+                        inner = std::move(filter);
+                    }
+                }
+
+                VALUE_OR_RETURN(auto outer, lower_input(probe));
+                auto join = boost::intrusive_ptr(new ops::operator_index_join_t(resource,
+                                                                               std::move(log),
+                                                                               probe_column,
+                                                                               parameter,
+                                                                               probe->output_types(),
+                                                                               scan.output_types(),
+                                                                               swapped));
+                join->set_children(std::move(outer));
+                join->set_inner(std::move(inner));
+                return join;
+            }
         }
 
         const auto& expression = node->expressions()[0];

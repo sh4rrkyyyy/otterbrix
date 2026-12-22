@@ -254,7 +254,7 @@ namespace components::operators {
         return core::error_t::no_error();
     }
 
-    core::error_t
+    actor_zeta::unique_future<core::error_t>
     operator_hash_group_t::push(pipeline::context_t* ctx, vector::data_chunk_t&& input, chunks_vector_t& /*out*/) {
         OTB_ZONE_N("op::hash_group::push");
         // SINK: fold this batch into the group table and append nothing. What is retained is the
@@ -265,16 +265,16 @@ namespace components::operators {
         // The computed keys become columns of this chunk BEFORE anything looks at it, so the
         // group graph is built and driven over one uniform schema.
         if (auto error = append_computed_keys(ctx, &input); error.contains_error()) {
-            return error;
+            return actor_zeta::make_ready_future(resource(), std::move(error));
         }
         if (!plan_built_) {
             if (auto error = build_plan(ctx, input); error.contains_error()) {
-                return error;
+                return actor_zeta::make_ready_future(resource(), std::move(error));
             }
         }
 
         if (auto error = graph_->process_keys(input, ctx->execution_context); error.contains_error()) {
-            return error;
+            return actor_zeta::make_ready_future(resource(), std::move(error));
         }
 
         // The key values the graph just wrote. The probe only references them — a key slot may be
@@ -299,12 +299,14 @@ namespace components::operators {
         keys.set_cardinality(input.size());
 
         if (auto error = resolve_groups(keys); error.contains_error()) {
-            return error;
+            return actor_zeta::make_ready_future(resource(), std::move(error));
         }
         if (auto error = graph_->reserve_groups(group_count_); error.contains_error()) {
-            return error;
+            return actor_zeta::make_ready_future(resource(), std::move(error));
         }
-        return graph_->process_groups({row_groups_.data(), input.size()}, ctx->execution_context);
+        return actor_zeta::make_ready_future(
+            resource(),
+            graph_->process_groups({row_groups_.data(), input.size()}, ctx->execution_context));
     }
 
     core::error_t operator_hash_group_t::finalize(pipeline::context_t* ctx, chunks_vector_t& out) {

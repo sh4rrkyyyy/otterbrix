@@ -9,7 +9,7 @@ namespace services::planner::impl {
     plan_result_t create_plan_union(const context_storage_t& context,
                                     const components::compute::function_registry_t& function_registry,
                                     const components::logical_plan::node_ptr& node,
-                                    const components::logical_plan::storage_parameters* params) {
+                                    components::logical_plan::storage_parameters* params) {
         const auto* union_node = static_cast<const components::logical_plan::node_union_t*>(node.get());
 
         VALUE_OR_RETURN(auto left_op,

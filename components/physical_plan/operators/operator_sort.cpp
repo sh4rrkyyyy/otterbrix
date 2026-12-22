@@ -54,13 +54,13 @@ namespace components::operators {
         return core::error_t::no_error();
     }
 
-    core::error_t
+    actor_zeta::unique_future<core::error_t>
     operator_sort_t::push(pipeline::context_t* /*ctx*/, vector::data_chunk_t&& input, chunks_vector_t& /*out*/) {
         OTB_ZONE_N("op::sort::push");
         // Blocking sink: accumulate the batch, emit nothing. The sort cannot
         // produce any ordered output until finalize() has seen every input chunk.
         buffered_input_.emplace_back(std::move(input));
-        return core::error_t::no_error();
+        return actor_zeta::make_ready_future(resource(), core::error_t::no_error());
     }
 
     core::error_t operator_sort_t::finalize(pipeline::context_t* ctx, chunks_vector_t& out) {

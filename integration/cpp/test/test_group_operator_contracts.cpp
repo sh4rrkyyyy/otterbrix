@@ -39,7 +39,7 @@ namespace {
         operators::chunks_vector_t out(resource);
         if (auto child = group->left(); child && child->output()) {
             for (const auto& c : child->output()->chunks()) {
-                auto err = group->push(ctx, c.partial_copy(resource, 0, c.size()), out);
+                auto err = group->push(ctx, c.partial_copy(resource, 0, c.size()), out).take_ready();
                 if (err.contains_error()) {
                     group->set_error(err);
                     return;

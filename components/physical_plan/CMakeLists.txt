@@ -12,6 +12,7 @@ set(${PROJECT_NAME}_SOURCES
         operators/operator_lateral_join.cpp
 
         operators/scan/index_scan.cpp
+        operators/scan/vector_index_scan.cpp
         operators/scan/transfer_scan.cpp
         operators/scan/guard_chunk.cpp
 
@@ -31,6 +32,7 @@ set(${PROJECT_NAME}_SOURCES
         operators/join_utils.cpp
         operators/operator_join.cpp
         operators/operator_hash_join.cpp
+        operators/operator_index_join.cpp
         operators/operator_union.cpp
         operators/operator_cte_scan.cpp
         operators/operator_recursive_cte.cpp

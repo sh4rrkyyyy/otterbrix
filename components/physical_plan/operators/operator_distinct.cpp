@@ -144,14 +144,15 @@ namespace components::operators {
         flush();
     }
 
-    core::error_t operator_distinct_t::push(pipeline::context_t*, vector::data_chunk_t&& input, chunks_vector_t& out) {
+    actor_zeta::unique_future<core::error_t>
+    operator_distinct_t::push(pipeline::context_t*, vector::data_chunk_t&& input, chunks_vector_t& out) {
         OTB_ZONE_N("op::distinct::push");
         // Dedup this batch against everything seen so far (seen_/retained_ accumulate),
         // emitting the freshly-unique rows downstream immediately.
         chunks_vector_t one(resource_);
         one.emplace_back(std::move(input));
         emit_distinct_(resource_, one, out);
-        return core::error_t::no_error();
+        return actor_zeta::make_ready_future(resource(), core::error_t::no_error());
     }
 
     core::error_t operator_distinct_t::finalize(pipeline::context_t*, chunks_vector_t& out) {

@@ -557,16 +557,19 @@ namespace components::operators {
         return core::error_t::no_error();
     }
 
-    core::error_t
+    actor_zeta::unique_future<core::error_t>
     operator_update::push(pipeline::context_t* ctx, vector::data_chunk_t&& input, chunks_vector_t& /*out*/) {
         OTB_ZONE_N("op::update::push");
         if (paired_from_) {
-            return consume_paired_batch_(ctx, std::move(input), right_->output()->chunks());
+            return actor_zeta::make_ready_future(
+                resource(),
+                consume_paired_batch_(ctx, std::move(input), right_->output()->chunks()));
         }
         if (right_ && right_->output()) {
-            return consume_join_batch_(ctx, input, right_->output()->chunks());
+            return actor_zeta::make_ready_future(resource(),
+                                                 consume_join_batch_(ctx, input, right_->output()->chunks()));
         }
-        return consume_batch_(ctx, input);
+        return actor_zeta::make_ready_future(resource(), consume_batch_(ctx, input));
     }
 
     std::pmr::string operator_update::explain_label_impl() const {
