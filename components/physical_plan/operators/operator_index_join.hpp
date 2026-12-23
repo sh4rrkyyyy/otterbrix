@@ -30,7 +30,8 @@ namespace components::operators {
 
     private:
         std::pmr::string explain_label_impl() const override;
-        
+        void explain_impl(const explain_sink& s) const override;
+
         actor_zeta::unique_future<core::error_t>
         probe_batch_(pipeline::context_t* ctx, const vector::data_chunk_t& probe, chunks_vector_t& out);
 

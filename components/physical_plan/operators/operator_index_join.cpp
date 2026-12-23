@@ -90,4 +90,15 @@ namespace components::operators {
         return std::pmr::string{"Index Join", resource_};
     }
 
+    void operator_index_join_t::explain_impl(const explain_sink& s) const {
+        explain_begin(s, catalog::INVALID_OID);
+        if (left_) {
+            left_->explain(s);
+        }
+        if (inner_) {
+            inner_->explain(s);
+        }
+        s.end();
+    }
+
 } // namespace components::operators

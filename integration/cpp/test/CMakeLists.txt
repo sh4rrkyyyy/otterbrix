@@ -290,6 +290,7 @@ set( ${PROJECT_NAME}_SOURCES
         test_undefined_side_key.cpp
         test_param_fold_and_limit_bounds.cpp
         test_l2_distance.cpp
+        test_index_join.cpp
 
         concurrency/concurrency.cpp
         concurrency/test_visibility.cpp

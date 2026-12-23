@@ -56,6 +56,7 @@ target_link_libraries(
         Boost::boost
         spdlog::spdlog
         fmt::fmt
+        faiss
         ${CMAKE_DL_LIBS}
 )
 
