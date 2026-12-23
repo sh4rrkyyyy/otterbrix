@@ -29,22 +29,6 @@ namespace services::planner::impl {
         namespace ce = components::expressions;
         namespace ops = components::operators;
 
-        const lp::node_aggregate_t* indexed_input(const context_storage_t& context,
-                                                 const lp::node_ptr& input,
-                                                 const ce::key_t& key) {
-            if (input->type() != lp::node_type::aggregate_t ||
-                !context.indexes.has_index_on(input->table_oid(), key, lp::index_type::nsg)) {
-                return nullptr;
-            }
-            const auto& scan = static_cast<const lp::node_aggregate_t&>(*input);
-            for (const auto& child : scan.children()) {
-                if (child->type() != lp::node_type::match_t) {
-                    return nullptr;
-                }
-            }
-            return &scan;
-        }
-
         // has_join marks an unbounded join sub-tree (never tie-broken); has_filter is evidence for the tie-break below.
         // A WHERE (or GROUP BY) a storage took stands as the node_remote_t its table's block reads: it filters as well.
         struct subplan_shape_t {
@@ -215,7 +199,7 @@ namespace services::planner::impl {
             return hash_join;
         }
 
-        if (join_node->algo() == join_algo::range && params) {
+        if (const auto& index = join_node->index(); index && params) {
             const auto& left = node->children().front();
             const auto& right = node->children().back();
             const auto& on = static_cast<const ce::compare_expression_t&>(*node->expressions().front());
@@ -223,19 +207,10 @@ namespace services::planner::impl {
             const auto radius = ce::as_parameter(on.right());
             const auto& left_key = ce::as_key(distance.args()[0]);
             const auto& right_key = ce::as_key(distance.args()[1]);
-            const auto* left_scan = indexed_input(context, left, left_key);
-            const auto* right_scan = indexed_input(context, right, right_key);
-
-            if ((left_scan || right_scan) && params->type(radius).type() == components::types::logical_type::DOUBLE) {
-                bool swapped = !right_scan;
-                if (left_scan && right_scan) {
-                    const auto l = context.row_counts.find(left_scan->table_oid());
-                    const auto r = context.row_counts.find(right_scan->table_oid());
-                    swapped = l != context.row_counts.end() && r != context.row_counts.end() && l->second > r->second;
-                }
-
+            if (index->type == lp::index_type::nsg) {
+                const bool swapped = index->swapped;
                 const auto& probe = swapped ? right : left;
-                const auto& scan = swapped ? *left_scan : *right_scan;
+                const auto& scan = static_cast<const lp::node_aggregate_t&>(*(swapped ? left : right));
                 const auto& key = swapped ? left_key : right_key;
                 const size_t probe_column = swapped ? right_key.path().front() - left->output_types().size()
                                                     : left_key.path().front();

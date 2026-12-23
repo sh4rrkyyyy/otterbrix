@@ -72,6 +72,7 @@
 #include <components/physical_plan/operators/scan/guard_chunk.hpp>
 #include <components/physical_plan_generator/create_plan.hpp>
 #include <components/planner/optimizer.hpp>
+#include <components/planner/optimizer/rules/range_join.hpp>
 #include <components/planner/prepared_expansion.hpp>
 #include <components/planner/view_expansion.hpp>
 #include <components/sql/transformer/utils.hpp>
@@ -253,7 +254,7 @@ namespace services::collection::executor {
                 const auto* join = static_cast<const components::logical_plan::node_join_t*>(node.get());
                 using join_algo = components::logical_plan::node_join_t::join_algo;
                 if (join->type() == components::logical_plan::join_type::inner &&
-                    (join->algo() == join_algo::hash || join->algo() == join_algo::range) &&
+                    (join->algo() == join_algo::hash || join->algo() == join_algo::index) &&
                     !node->children().empty()) {
                     const auto left_oid = components::logical_plan::effective_table_oid(node->children().front());
                     const auto right_oid = components::logical_plan::effective_table_oid(node->children().back());
@@ -769,15 +770,14 @@ namespace services::collection::executor {
             const components::table::storage_address_t* address{nullptr};
         };
 
-        // TODO: Allow storage pushdown on the probe side once the indexed side is known.
-        bool is_range_join(const components::logical_plan::node_t& node) noexcept {
+        bool is_index_join(const components::logical_plan::node_t& node) noexcept {
             using components::logical_plan::node_join_t;
             return node.type() == node_type::join_t &&
-                   static_cast<const node_join_t&>(node).algo() == node_join_t::join_algo::range;
+                   static_cast<const node_join_t&>(node).index().has_value();
         }
 
         block_reach_t reach_of(const components::logical_plan::node_t& node) {
-            if (is_range_join(node) || !components::logical_plan::may_be_in_a_block(node.type())) {
+            if (is_index_join(node) || !components::logical_plan::may_be_in_a_block(node.type())) {
                 return {false, nullptr};
             }
             // A WHERE an index answers is read through the index, never offered.
@@ -818,7 +818,14 @@ namespace services::collection::executor {
 
         // The largest sub-trees of one backend's tables, top-down.
         void collect_remote_blocks(node_ptr& slot, std::pmr::vector<block_candidate_t>& candidates) {
-            if (!slot || is_range_join(*slot)) {
+            if (!slot) {
+                return;
+            }
+            if (is_index_join(*slot)) {
+                // Preserve the indexed branch for the parameterized index scan; offer only the probe branch.
+                const auto& join = static_cast<const components::logical_plan::node_join_t&>(*slot);
+                auto& probe = join.index()->swapped ? slot->children().back() : slot->children().front();
+                collect_remote_blocks(probe, candidates);
                 return;
             }
             if (is_relation(slot->type())) {
@@ -4179,12 +4186,6 @@ namespace services::collection::executor {
                                                             resolve_txn,
                                                             context_storage.execution_context.timezone_offset};
         std::pmr::vector<held_take_t> held{resource()};
-        if (auto offered = co_await offer_blocks_(session, plan, resolve_txn, context_storage.execution_context, held);
-            offered.contains_error()) {
-            release_takes_(statement_ctx, held);
-            co_return execute_result_t{make_cursor(resource(), std::move(offered))};
-        }
-
         std::pmr::set<components::catalog::oid_t> inner_join_oids{resource()};
         collect_inner_join_oids(plan.sub_queries.back(), inner_join_oids);
         for (auto oid : inner_join_oids) {
@@ -4201,6 +4202,17 @@ namespace services::collection::executor {
             if (!rows_r.has_error()) {
                 context_storage.row_counts[oid] = rows_r.value();
             }
+        }
+
+        components::planner::optimizer::choose_index_join_sides(plan.sub_queries.back(),
+                                                               context_storage.indexes,
+                                                               context_storage.row_counts,
+                                                               plan.parameters->parameters());
+
+        if (auto offered = co_await offer_blocks_(session, plan, resolve_txn, context_storage.execution_context, held);
+            offered.contains_error()) {
+            release_takes_(statement_ctx, held);
+            co_return execute_result_t{make_cursor(resource(), std::move(offered))};
         }
 
         trace(log_, "executor::execute_plan_full: running the statement, session: {}", session.data());

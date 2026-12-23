@@ -1,8 +1,10 @@
 #pragma once
 
 #include "node.hpp"
+#include "node_create_index.hpp"
 
 #include <components/expressions/key.hpp>
+#include <optional>
 
 namespace components::logical_plan {
 
@@ -25,6 +27,11 @@ namespace components::logical_plan {
 
     class node_join_t final : public node_t {
     public:
+        struct index_join_choice_t {
+            index_type type;
+            bool swapped;
+        };
+
         // Physical algorithm chosen for this logical join. Stamped by the optimizer
         // rule rewrite_hash_joins and read by create_plan_join; the hash keys are the ON operands.
         // This is an ANNOTATION only — it does NOT change the logical semantics.
@@ -32,7 +39,7 @@ namespace components::logical_plan {
         {
             nested,
             hash,
-            range,
+            index,
         };
 
         explicit node_join_t(std::pmr::memory_resource* resource, join_type type);
@@ -41,6 +48,9 @@ namespace components::logical_plan {
 
         join_algo algo() const noexcept;
         void set_algo(join_algo algo) noexcept;
+
+        void set_index(index_join_choice_t choice) noexcept { index_ = choice; }
+        const std::optional<index_join_choice_t>& index() const noexcept { return index_; }
 
         using correlation_t = std::pair<core::parameter_id_t, expressions::key_t>;
 
@@ -57,6 +67,7 @@ namespace components::logical_plan {
     private:
         join_type type_;
         join_algo algo_{join_algo::nested};
+        std::optional<index_join_choice_t> index_;
         bool lateral_{false};
         bool single_match_{false};
         std::pmr::vector<correlation_t> correlations_{resource()};

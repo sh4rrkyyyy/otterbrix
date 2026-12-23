@@ -5,6 +5,7 @@
 #include <components/expressions/compare_expression.hpp>
 #include <components/expressions/function_expression.hpp>
 #include <components/logical_plan/effective_table_oid.hpp>
+#include <components/logical_plan/node_aggregate.hpp>
 #include <components/logical_plan/node_join.hpp>
 #include <core/tracy/tracy.hpp>
 
@@ -13,6 +14,22 @@ namespace components::planner::optimizer {
     namespace {
         namespace ce = components::expressions;
         namespace lp = components::logical_plan;
+
+        const lp::node_aggregate_t* indexed_input(const lp::index_facts_t& indexes,
+                                                 const lp::node_ptr& input,
+                                                 const ce::key_t& key) {
+            if (input->type() != lp::node_type::aggregate_t ||
+                !indexes.has_index_on(input->table_oid(), key, lp::index_type::nsg)) {
+                return nullptr;
+            }
+            const auto& scan = static_cast<const lp::node_aggregate_t&>(*input);
+            for (const auto& child : scan.children()) {
+                if (child->type() != lp::node_type::match_t) {
+                    return nullptr;
+                }
+            }
+            return &scan;
+        }
 
         ce::function_expression_t* get_l2_distance(ce::param_storage& op) {
             if (!ce::is_expr(op)) {
@@ -111,7 +128,7 @@ namespace components::planner::optimizer {
                 return node;
             }
             if (is_range_condition(*join, indexes)) {
-                join->set_algo(lp::node_join_t::join_algo::range);
+                join->set_algo(lp::node_join_t::join_algo::index);
             }
             return node;
         }
@@ -122,6 +139,37 @@ namespace components::planner::optimizer {
                                                const logical_plan::index_facts_t& indexes) {
         OTB_ZONE_N("optimizer::rewrite_range_joins");
         return walk_join(root, [&](const lp::node_ptr& node) { return try_rewrite_join(node, indexes); });
+    }
+
+    void choose_index_join_sides(
+        const logical_plan::node_ptr& root,
+        const logical_plan::index_facts_t& indexes,
+        const std::pmr::unordered_map<catalog::oid_t, uint64_t>& row_counts,
+        const logical_plan::storage_parameters& parameters) {
+        walk_join(root, [&](const lp::node_ptr& node) {
+            auto& join = static_cast<lp::node_join_t&>(*node);
+            if (join.algo() != lp::node_join_t::join_algo::index) {
+                return node;
+            }
+            const auto& on = static_cast<const ce::compare_expression_t&>(*join.expressions().front());
+            const auto& distance = static_cast<const ce::function_expression_t&>(*ce::as_expr(on.left()));
+            const auto* left = indexed_input(indexes, join.children().front(), ce::as_key(distance.args()[0]));
+            const auto* right = indexed_input(indexes, join.children().back(), ce::as_key(distance.args()[1]));
+            if ((!left && !right) ||
+                parameters.type(ce::as_parameter(on.right())).type() != types::logical_type::DOUBLE) {
+                join.set_algo(lp::node_join_t::join_algo::nested);
+                return node;
+            }
+
+            bool swapped = !right;
+            if (left && right) {
+                const auto l = row_counts.find(left->table_oid());
+                const auto r = row_counts.find(right->table_oid());
+                swapped = l != row_counts.end() && r != row_counts.end() && l->second > r->second;
+            }
+            join.set_index({lp::index_type::nsg, swapped});
+            return node;
+        });
     }
 
 } // namespace components::planner::optimizer

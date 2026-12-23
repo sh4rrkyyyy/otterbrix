@@ -181,6 +181,9 @@ namespace components::logical_plan {
                     const auto& join = static_cast<const node_join_t&>(from);
                     auto node = make_node_join(target, join.type());
                     node->set_algo(join.algo());
+                    if (join.index()) {
+                        node->set_index(*join.index());
+                    }
                     node->set_lateral(join.is_lateral());
                     node->set_single_match(join.single_match());
                     for (const auto& [id, key] : join.correlations()) {
