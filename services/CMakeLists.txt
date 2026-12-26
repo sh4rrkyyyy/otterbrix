@@ -51,6 +51,7 @@ set(${PROJECT_NAME}_SOURCES
         index/manager_index.cpp
         index/index_rebuild_driver.cpp
         index/index_types.cpp
+        index/mst.cpp
         index/nsg_index.cpp
         index/nsg_index_agent.cpp
 

@@ -25,16 +25,19 @@ namespace services::index {
         [[nodiscard]] size_t size() const noexcept;
         [[nodiscard]] size_t dimension() const noexcept;
 
-        [[nodiscard]] core::result_wrapper_t<std::span<const float>> get_vector(node_id_t vertex) const;
-        [[nodiscard]] core::result_wrapper_t<std::span<const node_id_t>> get_neighbors(node_id_t vertex) const;
+        [[nodiscard]] core::result_wrapper_t<std::span<const float>> get_vector(node_id_t node) const;
+        [[nodiscard]] core::result_wrapper_t<std::span<const node_id_t>> get_neighbors(node_id_t node) const;
         [[nodiscard]] core::result_wrapper_t<node_id_t> entrypoint() const;
 
         [[nodiscard]] core::result_wrapper_t<std::pmr::vector<node_id_t>>
-        search_within_radius(std::span<const float> query_vec, double radius, size_t search_width) const;
+        search_within_radius(std::span<const float> query_vec,
+                             double radius,
+                             size_t search_width,
+                             std::span<const node_id_t> parent_window = {}) const;
 
     private:
         struct candidate_t {
-            node_id_t vertex{};
+            node_id_t node{};
             float dist{};
         };
 

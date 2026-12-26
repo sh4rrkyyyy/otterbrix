@@ -1,6 +1,7 @@
 #pragma once
 
 #include "index_agent_contract.hpp"
+#include "mst.hpp"
 #include "nsg_index.hpp"
 
 #include <actor-zeta.hpp>
@@ -56,6 +57,10 @@ namespace services::index {
         unique_future<core::result_wrapper_t<std::pmr::vector<int64_t>>>
         search_within_radius(std::pmr::vector<float> query, double radius, size_t search_width);
 
+        unique_future<core::result_wrapper_t<std::pmr::vector<float>>> get_entrypoint_vector();
+        unique_future<core::result_wrapper_t<std::pmr::vector<mst_t::window_order_entry_t>>>
+        get_window_order(std::pmr::vector<float> entrypoint);
+
         using contract_dispatch_traits = actor_zeta::implements<index_agent_contract,
                                                                 &nsg_index_agent_t::drop,
                                                                 &nsg_index_agent_t::clear,
@@ -74,7 +79,9 @@ namespace services::index {
             template<typename... Methods>
             static auto append(actor_zeta::type_traits::type_list<Methods...>)
                 -> actor_zeta::type_traits::type_list<Methods...,
-                                                      actor_zeta::method<&nsg_index_agent_t::search_within_radius>>;
+                                                      actor_zeta::method<&nsg_index_agent_t::search_within_radius>,
+                                                      actor_zeta::method<&nsg_index_agent_t::get_entrypoint_vector>,
+                                                      actor_zeta::method<&nsg_index_agent_t::get_window_order>>;
 
         public:
             using methods = decltype(append(contract_dispatch_traits::methods{}));
@@ -97,6 +104,8 @@ namespace services::index {
         int max_neighbors_;
         std::pmr::vector<float> coordinates_;
         std::pmr::vector<int64_t> row_ids_;
+        // Offline MST, built once during the first SimJoin on this index.
+        std::optional<mst_t> mst_;
     };
 
     static_assert(index_agent_impl<nsg_index_agent_t>);

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 #include <ranges>
+#include <utility>
 #include <vector>
 
 namespace services::index {
@@ -59,6 +60,13 @@ namespace services::index {
                 break;
             case actor_zeta::msg_id<nsg_index_agent_t, &nsg_index_agent_t::search_within_radius>:
                 co_await actor_zeta::dispatch(this, &nsg_index_agent_t::search_within_radius, msg);
+                break;
+            case actor_zeta::msg_id<nsg_index_agent_t, &nsg_index_agent_t::get_entrypoint_vector>:
+                co_await actor_zeta::dispatch(this, &nsg_index_agent_t::get_entrypoint_vector, msg);
+                break;
+            case actor_zeta::msg_id<nsg_index_agent_t, &nsg_index_agent_t::get_window_order>:
+                co_await actor_zeta::dispatch(this, &nsg_index_agent_t::get_window_order, msg);
+                break;
             default:
                 break;
         }
@@ -168,6 +176,7 @@ namespace services::index {
     }
 
     void nsg_index_agent_t::clear_data() {
+        mst_.reset();
         index_.reset();
         dimension_ = 0;
         std::pmr::vector<float> coordinates(resource());
@@ -275,6 +284,46 @@ namespace services::index {
             res.push_back(row_ids_[static_cast<size_t>(node)]);
         }
         co_return res;
+    }
+
+    nsg_index_agent_t::unique_future<core::result_wrapper_t<std::pmr::vector<float>>>
+    nsg_index_agent_t::get_entrypoint_vector() {
+        if (is_dropped_) {
+            co_return dropped_error();
+        }
+        if (!index_) {
+            co_return core::error_t{core::error_code_t::object_not_in_prerequisite_state,
+                                    std::pmr::string{"NSG index is not built", resource()}};
+        }
+        const auto entrypoint = index_->entrypoint();
+        if (entrypoint.has_error()) {
+            co_return entrypoint.error();
+        }
+        const auto coordinates = index_->get_vector(entrypoint.value());
+        if (coordinates.has_error()) {
+            co_return coordinates.error();
+        }
+        const auto values = coordinates.value();
+        co_return std::pmr::vector<float>(values.begin(), values.end(), resource());
+    }
+
+    nsg_index_agent_t::unique_future<core::result_wrapper_t<std::pmr::vector<mst_t::window_order_entry_t>>>
+    nsg_index_agent_t::get_window_order(std::pmr::vector<float> entrypoint) {
+        if (is_dropped_) {
+            co_return dropped_error();
+        }
+        if (!index_) {
+            co_return core::error_t{core::error_code_t::object_not_in_prerequisite_state,
+                                    std::pmr::string{"NSG index is not built", resource()}};
+        }
+        if (!mst_) {
+            mst_t mst(resource());
+            if (auto error = mst.build(*index_); error.contains_error()) {
+                co_return error;
+            }
+            mst_.emplace(std::move(mst));
+        }
+        co_return mst_->build_window_order(*index_, entrypoint);
     }
 
 } // namespace services::index

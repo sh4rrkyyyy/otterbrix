@@ -1,15 +1,13 @@
 #include "nsg_index.hpp"
 
 #include <algorithm>
-#include <boost/container/flat_set.hpp>
+#include <exception>
+#include <limits>
+#include <queue>
+#include <set>
 
 #include <faiss/impl/FaissException.h>
 #include <faiss/utils/distances.h>
-
-#include <exception>
-#include <functional>
-#include <limits>
-#include <queue>
 
 namespace services::index {
 
@@ -55,32 +53,31 @@ namespace services::index {
 
     size_t nsg_index_t::dimension() const noexcept { return static_cast<size_t>(index_.d); }
 
-    core::result_wrapper_t<std::span<const float>> nsg_index_t::get_vector(node_id_t vertex) const {
+    core::result_wrapper_t<std::span<const float>> nsg_index_t::get_vector(node_id_t node) const {
         if (!index_.is_built) {
             return core::error_t{core::error_code_t::object_not_in_prerequisite_state,
                                  std::pmr::string{"NSG index is not built", resource_}};
         }
-        if (vertex < 0 || static_cast<size_t>(vertex) >= size()) {
+        if (node < 0 || static_cast<size_t>(node) >= size()) {
             return core::error_t{core::error_code_t::invalid_parameter,
-                                 std::pmr::string{"NSG vertex is out of range", resource_}};
+                                 std::pmr::string{"NSG node is out of range", resource_}};
         }
         const auto* storage = static_cast<const faiss::IndexFlat*>(index_.storage);
-        return std::span<const float>{storage->get_xb() + static_cast<size_t>(vertex) * dimension(), dimension()};
+        return std::span<const float>{storage->get_xb() + static_cast<size_t>(node) * dimension(), dimension()};
     }
 
-    core::result_wrapper_t<std::span<const nsg_index_t::node_id_t>>
-    nsg_index_t::get_neighbors(node_id_t vertex) const {
+    core::result_wrapper_t<std::span<const nsg_index_t::node_id_t>> nsg_index_t::get_neighbors(node_id_t node) const {
         if (!index_.is_built) {
             return core::error_t{core::error_code_t::object_not_in_prerequisite_state,
                                  std::pmr::string{"NSG index is not built", resource_}};
         }
-        if (vertex < 0 || static_cast<size_t>(vertex) >= size()) {
+        if (node < 0 || static_cast<size_t>(node) >= size()) {
             return core::error_t{core::error_code_t::invalid_parameter,
-                                 std::pmr::string{"NSG vertex is out of range", resource_}};
+                                 std::pmr::string{"NSG node is out of range", resource_}};
         }
         const auto& graph = *index_.nsg.final_graph;
         const auto capacity = static_cast<size_t>(graph.K);
-        const auto* neighbors = graph.data + static_cast<size_t>(vertex) * capacity;
+        const auto* neighbors = graph.data + static_cast<size_t>(node) * capacity;
         size_t count = 0;
         // -1 marks the first unused neighbor slot.
         for (; count < capacity && neighbors[count] >= 0; ++count) {
@@ -97,14 +94,23 @@ namespace services::index {
     }
 
     [[nodiscard]] core::result_wrapper_t<std::pmr::vector<nsg_index_t::node_id_t>>
-    nsg_index_t::search_within_radius(std::span<const float> query_vec, double radius, size_t search_width) const {
+    nsg_index_t::search_within_radius(std::span<const float> query_vec,
+                                      double radius,
+                                      size_t search_width,
+                                      std::span<const node_id_t> parent_window) const {
         auto const cmp = [](candidate_t const& lhs, candidate_t const& rhs) { return lhs.dist < rhs.dist; };
-        using allocator_t = std::pmr::polymorphic_allocator<candidate_t>;
-        boost::container::flat_multiset<candidate_t, decltype(cmp), allocator_t> candidates(cmp,
-                                                                                            allocator_t{resource_});
+        std::pmr::multiset<candidate_t, decltype(cmp)> candidates(cmp, resource_);
         std::pmr::vector<bool> visited(size(), false, resource_);
 
-        if (auto ep = entrypoint(); ep.has_error()) {
+        if (!parent_window.empty()) {
+            for (auto node : parent_window) {
+                auto const dist = get_l2_sqr_distance(query_vec, node);
+                if (dist.has_error()) {
+                    return dist.error();
+                }
+                candidates.emplace(node, dist.value());
+            }
+        } else if (auto ep = entrypoint(); ep.has_error()) {
             return ep.error();
         } else {
             auto const dist = get_l2_sqr_distance(query_vec, ep.value());
@@ -114,35 +120,37 @@ namespace services::index {
             candidates.emplace(ep.value(), dist.value());
         }
 
-        auto const [v, dist] = *candidates.begin();
-        if (dist > radius * radius) {
-            visited[static_cast<size_t>(v)] = true;
-            while (!candidates.empty()) {
-                const auto [u, u_query_dist] = *candidates.begin();
-                if (u_query_dist <= radius * radius) {
-                    break;
+        if (candidates.begin()->dist > radius * radius) {
+            for (const auto& candidate : candidates) {
+                visited[static_cast<size_t>(candidate.node)] = true;
+            }
+        }
+
+        while (!candidates.empty()) {
+            const auto [u, u_query_dist] = *candidates.begin();
+            if (u_query_dist <= radius * radius) {
+                break;
+            }
+            candidates.erase(candidates.begin());
+            auto const u_neighbors = get_neighbors(u);
+            if (u_neighbors.has_error()) {
+                return u_neighbors.error();
+            }
+            for (auto v : u_neighbors.value()) {
+                if (visited[static_cast<size_t>(v)]) {
+                    continue;
                 }
-                candidates.erase(candidates.begin());
-                auto const u_neighbors = get_neighbors(u);
-                if (u_neighbors.has_error()) {
-                    return u_neighbors.error();
+                auto const v_query_dist = get_l2_sqr_distance(query_vec, v);
+                if (v_query_dist.has_error()) {
+                    return v_query_dist.error();
                 }
-                for (auto v : u_neighbors.value()) {
-                    if (visited[static_cast<size_t>(v)]) {
-                        continue;
-                    }
-                    auto const v_query_dist = get_l2_sqr_distance(query_vec, v);
-                    if (v_query_dist.has_error()) {
-                        return v_query_dist.error();
-                    }
-                    if (v_query_dist.value() < u_query_dist) {
-                        candidates.emplace(v, v_query_dist.value());
-                        visited[static_cast<size_t>(v)] = true;
-                    }
+                if (v_query_dist.value() < u_query_dist) {
+                    candidates.emplace(v, v_query_dist.value());
+                    visited[static_cast<size_t>(v)] = true;
                 }
-                while (candidates.size() > search_width) {
-                    candidates.erase(std::prev(candidates.end()));
-                }
+            }
+            while (candidates.size() > search_width) {
+                candidates.erase(std::prev(candidates.end()));
             }
         }
 
